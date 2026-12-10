@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { LIVE_BUFFER_PX } from "@marknotton/svgenius-core/config"
 import { IconFilter, IconSort, IconPlus, IconTrash, IconProject } from "../icons"
 import { plural } from "@marknotton/svgenius-core/format"
@@ -60,6 +60,12 @@ interface Props {
   onRemove: () => void
   viewControls: ReactNode
   cssBar: ReactNode
+  /** Before and after side by side in list rows. Off shows just the optimised result */
+  compare?: boolean
+  /** Sits right after the search box, e.g. the related-words switch */
+  searchExtra?: ReactNode
+  /** Sits first in the toolbar, e.g. the folder tree toggle */
+  leading?: ReactNode
 }
 
 const NO_TAGS: FileTag[] = []
@@ -68,6 +74,8 @@ export function FileList(p: Props) {
   const { items, selection, settings } = p
   const allSelected = items.length > 0 && selection.size === items.length
   const someSelected = selection.size > 0 && !allSelected
+  // Narrow lists keep the view controls in a drawer under the toolbar
+  const [viewOpen, setViewOpen] = useState(false)
 
   // ── Which rows are on (or near) screen, for live updates ──────────────────
   const listRef = useRef<HTMLUListElement>(null)
@@ -104,6 +112,7 @@ export function FileList(p: Props) {
   return (
     <section className="list">
       <div className="toolbar">
+        {p.leading}
         <input
           type="checkbox"
           className="checkbox"
@@ -118,31 +127,36 @@ export function FileList(p: Props) {
             : p.query.trim() || p.filterCount ? `${items.length} of ${plural(p.total, "file")}` : plural(p.total, "file")}
         </span>
         <div className="toolbar__group">
-          <button className="btn btn--ghost btn--sm" onClick={p.onAdd} title="Add SVGs: files, a folder, or code pasted from the clipboard"><IconPlus /> Add</button>
+          <button className="btn btn--ghost btn--sm" onClick={p.onAdd} title="Add SVGs: files, a folder, or code pasted from the clipboard"><IconPlus /> <span className="tb-label">Add</span></button>
           {p.onProjectMenu && (
             <button className="btn btn--ghost btn--sm" onClick={p.onProjectMenu}
               title={p.projectName ? `Project: ${p.projectName}. Open or save projects (all files, settings and edits)` : "Open or save a project: every file, its settings and edits, in one .svgenius file"}>
-              <IconProject /> {p.projectName ? p.projectName.replace(/\.svgenius$/i, "") : "Project"}
+              <IconProject /> <span className="tb-label tb-label--name">{p.projectName ? p.projectName.replace(/\.svgenius$/i, "") : "Project"}</span>
             </button>
           )}
           <button className="btn btn--ghost btn--sm" onClick={p.onRemove} disabled={items.length === 0}
             title={selection.size ? "Remove selected from the list" : "Clear the list"}>
-            <IconTrash /> {selection.size ? "Remove" : "Clear"}
+            <IconTrash /> <span className="tb-label">{selection.size ? "Remove" : "Clear"}</span>
           </button>
         </div>
         <input className="input input--sm list-search" type="search" placeholder="Search names, or shape:tall" title="Search names. shape:square, shape:tall or shape:wide match by the artwork, vb:… by the viewBox, is:tuned finds files placed in Quick Edit, and a leading - leaves any of them out" aria-label="Search files by name"
           value={p.query} onChange={(e) => p.onQuery(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Escape") p.onQuery("") }} />
+        {p.searchExtra}
         {p.showFilters && <button className={`btn btn--ghost btn--sm filters-btn${p.filtersOpen || p.filterCount ? " is-on" : ""}`} onClick={p.onFilters}
           aria-pressed={p.filtersOpen} title="Advanced filters: markup, colours, elements, attributes, flags and status">
-          <IconFilter /> Filters{p.filterCount > 0 && <span className="filters-btn__count">{p.filterCount}</span>}
+          <IconFilter /> <span className="tb-label">Filters</span>{p.filterCount > 0 && <span className="filters-btn__count">{p.filterCount}</span>}
         </button>}
         <button className={`btn btn--ghost btn--sm filters-btn${p.sortLabel ? " is-on" : ""}`} onClick={p.onSort} aria-haspopup="menu"
           title="Sort the files shown: name, folder, size, saving, viewBox, nodes, last updated or preset, and group by flag">
-          <IconSort /> {p.sortLabel ? `Sort: ${p.sortLabel}` : "Sort"}
+          <IconSort /> <span className="tb-label">{p.sortLabel ? `Sort: ${p.sortLabel}` : "Sort"}</span>
         </button>
         <div className="toolbar__spacer" />
-        {p.viewControls}
+        <button className={`btn btn--ghost btn--sm view-toggle${viewOpen ? " is-on" : ""}`} onClick={() => setViewOpen((o) => !o)} aria-pressed={viewOpen} aria-expanded={viewOpen}
+          title="View options: preview size, layout, backgrounds, guides and tools">
+          <IconView /> View
+        </button>
+        <div className={`viewbar${viewOpen ? " is-open" : ""}`}>{p.viewControls}</div>
       </div>
       {p.filtersOpen && p.filterBar}
       {p.cssBar}
@@ -165,7 +179,7 @@ export function FileList(p: Props) {
             onExportName={p.onExportName}
             stale={p.isStale(item)}
             thumbPx={settings.showDetails ? settings.thumbPx : settings.galleryPx}
-            compare
+            compare={p.compare === true}
             details={settings.showDetails}
             tags={settings.showDetails ? p.tagsFor(item) : NO_TAGS}
             exportName={p.exportNames?.get(item.id)}
@@ -186,3 +200,9 @@ export function FileList(p: Props) {
     </section>
   )
 }
+
+const IconView = () => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+    <path d="M2 4h7M12 4h2M2 8h2M7 8h7M2 12h8M13 12h1" /><circle cx="10.5" cy="4" r="1.5" /><circle cx="5.5" cy="8" r="1.5" /><circle cx="11.5" cy="12" r="1.5" />
+  </svg>
+)

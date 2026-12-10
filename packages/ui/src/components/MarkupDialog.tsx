@@ -6,7 +6,7 @@ import { SnapTools, useSnap } from "./SnapTools"
 import { GUIDE_SHAPES, type GuideShape } from "@marknotton/svgenius-core/shapes"
 import { Resizer } from "./Resizer"
 import { elementRanges, rangeAt } from "@marknotton/svgenius-core/markupMap"
-import { moveElement, pasteAfter, removeElement, setAttr, setAttrs, translateAttrs, type DropPlace } from "@marknotton/svgenius-core/markupEdit"
+import { moveElement, pasteAfter, removeElement, rewriteAttrs, setAttr, setAttrs, translateAttrs, type DropPlace } from "@marknotton/svgenius-core/markupEdit"
 import { parsePath, serialisePath, type PointRef, type Seg } from "@marknotton/svgenius-core/pathData"
 import { addPointAfter, convertPoints, deletePoints, SEG_TYPES, setPointsCase, toggleCorner, transformPath } from "@marknotton/svgenius-core/pathPoints"
 import { ACTIONS, topLevel, type ActionContext, type EditorAction } from "@marknotton/svgenius-core/editorActions"
@@ -26,6 +26,7 @@ import { InspectPreview, type ElementMove, type ElementTransform } from "./Inspe
 import { LayersTree } from "./LayersTree"
 import vectorcraftIcon from "../assets/vectorcraft.png"
 import { PathPanel } from "./PathPanel"
+import { AttributesPanel } from "./AttributesPanel"
 
 /** Elements in tree order, the numbering everything here shares */
 function parseElements(markup: string) {
@@ -151,6 +152,13 @@ export function MarkupDialog({ item, tab, onTab, backdrop, toolbarSide = "top", 
   }, [])
   // Zoom: 1 fits the canvas in the view; `actual` is the zoom that shows it at its real size
   const [zoom, setZoom] = useState(1)
+  // Before and After are two toggles. With only After on, the editor shows the optimised result read-only.
+  // With both on, After gets its own layers, preview and code beside the editable Before
+  const [afterOn, setAfterOn] = useState(() => {
+    try { return tab === "output" || localStorage.getItem("svgenius:editor-after") === "1" } catch { return tab === "output" }
+  })
+  const saveAfter = (v: boolean) => { setAfterOn(v); try { localStorage.setItem("svgenius:editor-after", v ? "1" : "0") } catch { /* unavailable */ } }
+  const both = tab === "source" && afterOn
   const [actual, setActual] = useState(1)
   const zoomRef = useRef({ zoom, actual })
   zoomRef.current = { zoom, actual }
@@ -307,6 +315,17 @@ export function MarkupDialog({ item, tab, onTab, backdrop, toolbarSide = "top", 
   }, [el])
   const segs = path && "segs" in path ? path.segs : null
 
+  // ── Attributes of the selected element ────────────────────────────────────
+  const [toolsTab, setToolsTab] = useState<"attrs" | "path">("attrs")
+  const single = selection.length === 1 && el && ranges[selected] ? ranges[selected] : null
+  const attrList = useMemo((): Array<[string, string]> => (el ? Array.from(el.attributes).map((a) => [a.name, a.value] as [string, string]) : []), [el])
+  const setOneAttr = (name: string, value: string | null) => { if (single) commit(setAttrs(markup, single, { [name]: value })) }
+  const renameAttr = (from: string, to: string) => {
+    if (single) commit(rewriteAttrs(markup, single, attrList.map(([k, v]) => [k === from ? to : k, v] as [string, string])))
+  }
+  const reorderAttrs = (next: Array<[string, string]>) => { if (single) commit(rewriteAttrs(markup, single, next)) }
+  const isShapeOrPath = !!el && ["path", "rect", "circle", "ellipse", "line", "polyline", "polygon"].includes(el.localName)
+
   const writePath = useCallback((next: Seg[]) => {
     const r = ranges[selected]
     if (r) commit(setAttr(markup, r, "d", serialisePath(next)))
@@ -352,14 +371,6 @@ export function MarkupDialog({ item, tab, onTab, backdrop, toolbarSide = "top", 
   }
 
   // Selects whatever now starts at `start` in the new markup
-  const commitAndSelect = (next: { markup: string, start: number } | null) => {
-    if (!next) return
-    commit(next.markup)
-    const i = elementRanges(next.markup).findIndex((r) => r.start === next.start)
-    setSelected(i)
-    setHover(-1)
-  }
-
   // ── Actions on the selection ──────────────────────────────────────────────
   // A design principle's live area and keylines to align to, in this file's viewBox units
   const areas = useMemo(() => (principle ? dpAreas(principle) : []), [principle])
@@ -626,13 +637,50 @@ export function MarkupDialog({ item, tab, onTab, backdrop, toolbarSide = "top", 
       last = a.group
       items.push({ label: a.shortcut ? `${a.label}    ${a.shortcut}` : a.label, danger: a.danger, run: () => { if (c) run(a, c) } })
     }
+    // Layers can be dragged anywhere, but stepping out of or into a group is one click here
+    if (i > 0 && elements) {
+      const first = topLevel(pick, elements).sort((x, y) => x - y)[0] ?? i
+      const parent = elements[first].parentElement
+      const parentAt = parent ? elements.indexOf(parent) : -1
+      const prev = elements[first].previousElementSibling
+      const prevAt = prev ? elements.indexOf(prev) : -1
+      const groups = ["g", "a", "symbol", "switch"]
+      const steps: MenuItem[] = [
+        ...(parentAt > 0 ? [{ label: "Move out of its group", run: () => move(pick, parentAt, "after") }] : []),
+        ...(prev && prevAt > 0 && !pick.includes(prevAt) && groups.includes(prev.localName) ? [{ label: `Move into the group above (<${prev.localName}>)`, run: () => move(pick, prevAt, "inside") }] : [])
+      ]
+      if (steps.length) items.push("-", ...steps)
+    }
     if (i > 0) items.push("-", lockItem, { label: ownHidden.has(i) ? "Show" : "Hide", run: () => toggleHide(i), disabled: !ownHidden.has(i) && hidden.has(i) })
     setMenu({ x: e.clientX, y: e.clientY, items })
   }
 
-  const move = (from: number, to: number, place: DropPlace) => {
-    const a = ranges[from], b = ranges[to]
-    if (a && b && from > 0 && from !== to) commitAndSelect(moveElement(markup, a, b, place))
+  // Moves the top-level ones among these, keeping their order: the first goes where asked,
+  // each next one after the one before it
+  const move = (from: number[], to: number, place: DropPlace) => {
+    if (!elements) return
+    let m = markup, rs = ranges, tIdx = to, pl = place
+    let idx = topLevel(from.filter((k) => k > 0), elements).sort((x, y) => x - y)
+    let moved: number[] = []
+    for (let k = 0; k < idx.length; k++) {
+      const a = rs[idx[k]], b = rs[tIdx]
+      const r = a && b ? moveElement(m, a, b, pl) : null
+      if (!r) { if (k === 0) return; break }
+      const next = elementRanges(r.markup)
+      const mi = next.findIndex((x) => x.start === r.start)
+      if (mi < 0) break
+      const size = rs.filter((x) => x.start >= a.start && x.end <= a.end).length
+      const old = idx[k]
+      // Everything else keeps its order, so its new number is its old one without the moved subtree
+      const remap = (i: number) => { const rank = i > old ? i - size : i; return rank < mi ? rank : rank + size }
+      idx = idx.map((i, j) => (j > k ? remap(i) : i))
+      moved = [...moved.map(remap), mi]
+      m = r.markup; rs = next; tIdx = mi; pl = "after"
+    }
+    if (m === markup) return
+    commit(m)
+    setSelection(moved)
+    setHover(-1)
   }
 
   // Where Shift-click ranges start from
@@ -671,7 +719,15 @@ export function MarkupDialog({ item, tab, onTab, backdrop, toolbarSide = "top", 
         <div className="markup-dialog__head">
           {onQuickEdit && <EditorTabs value="full" onQuick={onQuickEdit} />}
           <h2 className="modal__title markup-dialog__title" title={item.relPath}>{item.name}</h2>
-          <CodeTabs value={tab} onChange={onTab} peek />
+          <div className="code-tabs" role="group" aria-label="Show">
+            <button className={tab === "source" ? "is-active" : ""} aria-pressed={tab === "source"}
+              title="The file's markup. Edit it here, your original isn't touched" onClick={() => {
+                if (tab === "output") { onTab("source"); setAfterOn(true) }
+                else if (afterOn) onTab("output")
+              }}>Before</button>
+            <button className={tab === "output" || afterOn ? "is-active" : ""} aria-pressed={tab === "output" || afterOn}
+              title="The optimised result that gets exported. Hold C while in Before to peek at it" onClick={() => { if (tab === "source") saveAfter(!afterOn) }}>After</button>
+          </div>
           <div className="markup-dialog__spacer" />
           {nav && nav.total > 1 && (
             <div className="file-nav" role="group" aria-label="Files">
@@ -769,7 +825,7 @@ export function MarkupDialog({ item, tab, onTab, backdrop, toolbarSide = "top", 
           )}
           <CanvasBackground />
         </div>
-        <div ref={bodyRef} className={`markup-dialog__body is-inspecting${layout.bottom ? " is-bottom" : ""}`}
+        <div ref={bodyRef} className={`markup-dialog__body is-inspecting${layout.bottom && !both ? " is-bottom" : ""}${both ? " is-both" : ""}`}
           style={{ "--layers-w": `${layout.layersW}px`, "--side-w": `${layout.sideW}px`, "--side-h": `${layout.sideH}px`, "--tools-h": `${layout.toolsH}px`, "--tools-w": `${layout.toolsW}px` } as React.CSSProperties}>
           <div className="markup-dialog__layers">
             <Resizer edge="right" label="Resize the layers panel" value={layout.layersW} min={160} max={520}
@@ -879,6 +935,17 @@ export function MarkupDialog({ item, tab, onTab, backdrop, toolbarSide = "top", 
                     onChange={(toolsW) => setLayout({ toolsW })} onReset={() => setLayout({ toolsW: LAYOUT_DEFAULTS.toolsW })} />
                 : <Resizer edge="top" label="Resize the path tools" value={layout.toolsH} min={120} max={room("h") - 120}
                     onChange={(toolsH) => setLayout({ toolsH })} onReset={() => setLayout({ toolsH: LAYOUT_DEFAULTS.toolsH })} />}
+              {single && isShapeOrPath && (
+                <div className="btn-join tools-tabs" role="tablist" aria-label="Element tools">
+                  <button role="tab" aria-selected={toolsTab === "attrs"} className={`btn btn--secondary btn--sm${toolsTab === "attrs" ? " is-active" : ""}`} onClick={() => setToolsTab("attrs")}>Attributes</button>
+                  <button role="tab" aria-selected={toolsTab === "path"} className={`btn btn--secondary btn--sm${toolsTab === "path" ? " is-active" : ""}`} onClick={() => setToolsTab("path")}>{el?.localName === "path" ? "Path" : "Shape"}</button>
+                </div>
+              )}
+              {single && el && (!isShapeOrPath || toolsTab === "attrs") && (
+                <AttributesPanel key={selected} tag={el.localName} attrs={attrList} readOnly={!editable}
+                  onSet={setOneAttr} onRename={renameAttr} onReorder={reorderAttrs} />
+              )}
+              {(!single || (isShapeOrPath && toolsTab === "path")) && <>
               {segs && <PathPanel segs={segs} readOnly={!editable} active={active} onActive={setActive} onChange={writePath} />}
               {path && "error" in path && <p className="rule__error">This path's data doesn't parse: {path.error}</p>}
               {el && ["rect", "circle", "ellipse", "line", "polyline", "polygon"].includes(el.localName) && (
@@ -889,11 +956,13 @@ export function MarkupDialog({ item, tab, onTab, backdrop, toolbarSide = "top", 
             )}
               {!segs && !(path && "error" in path) && !(el && ["rect", "circle", "ellipse", "line", "polyline", "polygon"].includes(el.localName)) && (
                 <p className="text-3 markup-dialog__tools-empty">
-                  {selection.length > 1 ? `${selection.length} elements selected. Path tools show when one path is selected.` : "Select a path to see its commands and edit its points here."}
+                  {selection.length > 1 ? `${selection.length} elements selected. Attributes and path tools show when one element is selected.` : "Select an element to edit its attributes, or a path to edit its points."}
                 </p>
               )}
+              </>}
             </div>
           </div>
+          {both && <AfterHalf output={item.result?.output ?? null} backdrop={backdrop} principle={principle} dpGrid={dpGrid} dpKeylines={dpKeylines} zoom={zoom} onZoom={setZoom} />}
         </div>
         </div>
         {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
@@ -931,5 +1000,38 @@ function EditStatus({ tool, count, note }: { tool: "select" | "direct", count: n
       {count ? ` · ${count} selected` : tool === "select" ? ": click, ⌘-click or drag a box" : ": click a path, then its points"}
       {note && <span className="edit-toolbar__note"> {note}</span>}
     </span>
+  )
+}
+
+/** The optimised result, read-only: its own layers, preview and code, so before and after can be compared */
+function AfterHalf({ output, backdrop, principle, dpGrid, dpKeylines, zoom, onZoom }: {
+  output: string | null, backdrop: Backdrop, principle?: DesignPrinciple | null, dpGrid: boolean, dpKeylines: boolean, zoom: number, onZoom: (z: number) => void
+}) {
+  const elements = useMemo(() => (output ? parseElements(output) : null), [output])
+  const [selection, setSelection] = useState<number[]>([])
+  const [hover, setHover] = useState(-1)
+  const pick = (i: number, mode: "only" | "add") => {
+    if (i < 0) return setSelection([])
+    setSelection((s) => (mode === "add" ? (s.includes(i) ? s.filter((x) => x !== i) : [...s, i]) : [i]))
+  }
+  return (
+    <>
+      <div className="markup-dialog__layers">
+        <div className="layers-head"><span className="panel__label">Layers · After</span><span className="text-3">read-only</span></div>
+        {elements
+          ? <LayersTree elements={elements} selection={selection} hover={hover} onPick={pick} onSelectSet={setSelection} onHover={setHover} />
+          : <p className="text-3">{output === null ? "Not optimised yet." : "Nothing to show."}</p>}
+      </div>
+      <div className="markup-dialog__canvas">
+        <span className="edit-status">After · read-only</span>
+        {output !== null
+          ? <InspectPreview markup={output} backdrop={backdrop} checker={principle} dpGrid={!!principle && dpGrid} dpKeylines={!!principle && dpKeylines} selection={selection}
+              zoom={zoom} onZoom={onZoom} onPick={(i, add) => pick(i, add ? "add" : "only")} onSelect={(found) => setSelection(found)} onHover={setHover} hover={hover} readOnly />
+          : <div className="inspect inspect--empty text-3">Not optimised yet.</div>}
+      </div>
+      <div className="markup-dialog__side">
+        <CodeEditor className="markup-dialog__code" label="Optimised markup" value={output ?? ""} readOnly />
+      </div>
+    </>
   )
 }

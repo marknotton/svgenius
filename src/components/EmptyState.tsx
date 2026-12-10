@@ -1,6 +1,8 @@
 import { IconFile, IconFolder, IconProject, Logo } from "@marknotton/svgenius-ui/icons"
 import { AddChoices } from "@marknotton/svgenius-ui/components/AddDialog"
-import { clearRecent, useRecent, type Recent } from "../lib/recent"
+import { useState } from "react"
+import { ContextMenu, type MenuState } from "@marknotton/svgenius-ui/components/ContextMenu"
+import { clearRecent, forget, useRecent, type Recent } from "../lib/recent"
 import { isDesktop } from "../lib/platform"
 import { useDesktopDownload } from "../lib/download"
 
@@ -10,6 +12,7 @@ const isTouch = typeof matchMedia !== "undefined" && matchMedia("(pointer: coars
 export function EmptyState({ onAddFiles, onAddFolder, onPaste, onOpenProject, onOpenRecent }: { onAddFiles: () => void, onAddFolder: () => void, onPaste: () => void, onOpenProject?: () => void, onOpenRecent?: (r: Recent) => void }) {
   const downloadUrl = useDesktopDownload()
   const recent = useRecent()
+  const [menu, setMenu] = useState<MenuState | null>(null)
   return (
     <div className="empty">
       <Logo width={44} height={44} />
@@ -31,7 +34,14 @@ export function EmptyState({ onAddFiles, onAddFolder, onPaste, onOpenProject, on
           <ul className="recent__list">
             {recent.map((r) => (
               <li key={r.path}>
-                <button className="recent__item" onClick={() => onOpenRecent(r)} title={r.path}>
+                <button className="recent__item" onClick={() => onOpenRecent(r)} title={r.path}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    setMenu({ x: e.clientX, y: e.clientY, items: [
+                      { label: "Open", run: () => onOpenRecent(r) },
+                      { label: "Remove from recent", run: () => forget(r.path) }
+                    ] })
+                  }}>
                   <span className="recent__icon">{r.kind === "project" ? <IconProject /> : r.kind === "folder" ? <IconFolder /> : <IconFile />}</span>
                   <span className="recent__name">{r.name.replace(/\.svgenius$/i, "")}</span>
                   <span className="recent__path text-3">{r.path.replace(/[\\/][^\\/]+$/, "").replace(/^\/Users\/[^/]+/, "~")}</span>
@@ -39,6 +49,7 @@ export function EmptyState({ onAddFiles, onAddFolder, onPaste, onOpenProject, on
               </li>
             ))}
           </ul>
+          {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
         </div>
       )}
     </div>

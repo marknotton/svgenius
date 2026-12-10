@@ -46,6 +46,12 @@ struct ExportFile {
     contents: String,
 }
 
+#[derive(Deserialize)]
+struct SaveFile {
+    path: String,
+    contents: String,
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 fn is_svg(path: &Path) -> bool {
@@ -220,6 +226,25 @@ fn export_files(out_dir: String, files: Vec<ExportFile>) -> Result<Vec<String>, 
         let target = safe_join(&base, &f.rel_path)?;
         write_atomic(&target, &f.contents).map_err(|e| format!("{}: {e}", f.rel_path))?;
         written.push(target.to_string_lossy().into_owned());
+    }
+    Ok(written)
+}
+
+/// Saves optimised markup over the SVG files that were opened. Only existing .svg files are touched.
+/// Returns the paths written; stops at the first failure.
+#[tauri::command]
+fn save_svgs(files: Vec<SaveFile>) -> Result<Vec<String>, String> {
+    let mut written = Vec::with_capacity(files.len());
+    for f in files {
+        let path = PathBuf::from(&f.path);
+        if !is_svg(&path) {
+            return Err(format!("Only .svg files can be saved: {}", f.path));
+        }
+        if !path.is_file() {
+            return Err(format!("{} isn't there any more", f.path));
+        }
+        write_atomic(&path, &f.contents).map_err(|e| format!("{}: {e}", f.path))?;
+        written.push(f.path);
     }
     Ok(written)
 }
@@ -450,12 +475,26 @@ fn build_menu(app: &App) -> tauri::Result<()> {
         .build()?;
 
     // Zoom is the editor's canvas, not the window
+    // Panel layouts: ready-made arrangements (ids match src/lib/dockLayouts.ts)
+    let layout = |id: &str, label: &str| MenuItemBuilder::with_id(format!("layout:{id}"), label).build(app);
+    let layouts_menu = SubmenuBuilder::new(app, "Panel Layout")
+        .item(&layout("default", "Default: panels on the right")?)
+        .item(&layout("side-by-side", "SVG data beside Config")?)
+        .item(&layout("left", "Panels on the left")?)
+        .item(&layout("bottom", "Panels along the bottom, editor tools on the left")?)
+        .item(&layout("stacked", "Config above, SVG data below")?)
+        .separator()
+        .item(&MenuItemBuilder::with_id("reset-layout", "Reset Layout").build(app)?)
+        .build()?;
+
     let view_menu = SubmenuBuilder::new(app, "View")
         .item(&cmd("zoomIn", "Zoom In", "CmdOrCtrl+Equal")?)
         .item(&cmd("zoomOut", "Zoom Out", "CmdOrCtrl+Minus")?)
         .separator()
         .item(&cmd("zoomFit", "Fit to Screen", "CmdOrCtrl+0")?)
         .item(&cmd("zoomActual", "Actual Size (100%)", "CmdOrCtrl+1")?)
+        .separator()
+        .item(&layouts_menu)
         .build()?;
 
     let window_menu = SubmenuBuilder::new(app, "Window")
@@ -476,6 +515,7 @@ fn build_menu(app: &App) -> tauri::Result<()> {
             "settings" => { let _ = app.emit("menu:settings", ()); }
             "updates" => { let _ = app.emit("menu:updates", ()); }
             "quit" => { if request_quit(app) { app.exit(0); } }
+            id if id.starts_with("layout:") => { let _ = app.emit("menu:layout", id.trim_start_matches("layout:").to_string()); }
             id if id.starts_with("cmd:") => { let _ = app.emit("menu:command", id.trim_start_matches("cmd:").to_string()); }
             _ => {}
         }
@@ -506,6 +546,7 @@ pub fn run() {
             file_mtimes,
             existing_files,
             export_files,
+            save_svgs,
             write_zip,
             load_settings,
             save_settings,

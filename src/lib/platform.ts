@@ -164,11 +164,15 @@ export function listenForDrops({ onHover, onDrop }: DropHandlers): () => void {
     // Native drag and drop gives us real paths
     let unlisten: (() => void) | undefined
     let gone = false
+    // Dragging something inside the page (reordering rules, say) also reaches this, with no
+    // paths. Only a drag that carries files gets the drop overlay
+    let carrying = false
     getCurrentWebviewWindow()
       .onDragDropEvent((e) => {
-        if (e.payload.type === "enter" || e.payload.type === "over") onHover(true)
-        else if (e.payload.type === "leave") onHover(false)
-        else if (e.payload.type === "drop") { onHover(false); onDrop(e.payload.paths) }
+        if (e.payload.type === "enter") { carrying = e.payload.paths.length > 0; if (carrying) onHover(true) }
+        else if (e.payload.type === "over") { if (carrying) onHover(true) }
+        else if (e.payload.type === "leave") { carrying = false; onHover(false) }
+        else if (e.payload.type === "drop") { carrying = false; onHover(false); if (e.payload.paths.length) onDrop(e.payload.paths) }
       })
       .then((fn) => { if (gone) safely(fn); else unlisten = fn })
       .catch(() => {})
@@ -285,6 +289,12 @@ export async function exportSvgFile(name: string, contents: string, nearPath?: s
   const written = await desktop.exportFiles(to.slice(0, cut), [{ relPath: to.slice(cut + 1), contents }])
   return { count: written.length, reveal: written[0] ? () => { revealItemInDir(written[0]).catch(() => {}) } : undefined }
 }
+
+/** Whether a file can be saved back over where it was opened from (desktop, not pasted) */
+export const canOverwrite = (path: string) => isDesktop && !isPasted(path)
+
+/** Overwrites the original files on disk. Desktop only; throws with the file's name when one fails */
+export const overwriteSvgs = (files: Array<{ path: string, contents: string }>) => desktop.saveSvgs(files)
 
 export const canReveal = isDesktop
 

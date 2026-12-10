@@ -13,9 +13,12 @@ import { FileInspector } from "@marknotton/svgenius-ui/components/FileInspector"
 import { FileList } from "@marknotton/svgenius-ui/components/FileList"
 import { Footer } from "./components/Footer"
 import { PreviewCssBar, PreviewCssContext } from "@marknotton/svgenius-ui/components/PreviewCss"
+import { Toggle } from "@marknotton/svgenius-ui/components/Toggle"
 import { RenamePanel } from "@marknotton/svgenius-ui/components/RenamePanel"
 import { FilterBar } from "@marknotton/svgenius-ui/components/FilterBar"
-import { activeRules, createFilterRule, emptyFilters, matchesFilters, measureArt, needsMeasuring, nextFlag, isTuned, shapeOf, shapeTokens, type FilterSet } from "@marknotton/svgenius-core/filters"
+import { attrRuleHits, describeAttrRule } from "@marknotton/svgenius-core/attrRules"
+import { countMatches } from "@marknotton/svgenius-core/replace"
+import { activeRules, createFilterRule, emptyFilters, matchesFilters, measureArt, needsMeasuring, nextFlag, isTuned, shapeOf, shapeTokens, type FilterRule, type FilterSet } from "@marknotton/svgenius-core/filters"
 import { ReportDialog } from "@marknotton/svgenius-ui/components/ReportDialog"
 import { SettingsDialog } from "@marknotton/svgenius-ui/components/SettingsDialog"
 import { AboutDialog } from "./components/AboutDialog"
@@ -25,15 +28,21 @@ import { Toasts, useToasts } from "@marknotton/svgenius-ui/components/Toast"
 import { ViewControls } from "@marknotton/svgenius-ui/components/ViewControls"
 import { presetActions, presetById, uniqueName, useAppSettings } from "./hooks/useAppSettings"
 import { useItems } from "./hooks/useItems"
-import { IconX } from "@marknotton/svgenius-ui/icons"
+import { IconPanelLeft, IconX } from "@marknotton/svgenius-ui/icons"
+import { FolderTree } from "@marknotton/svgenius-ui/components/FolderTree"
+import { Dock, type DockHandle } from "./components/Dock"
+import { findLayout, LAYOUTS, type LayoutId } from "./lib/dockLayouts"
+import { neighbours, relevance } from "./lib/related"
+import { useRelated } from "./hooks/useRelated"
+import { dirOf, inFolder, isHiddenDir, parentDir } from "@marknotton/svgenius-ui/lib/folders"
 import { planExport } from "./lib/exportPlan"
 import { plural } from "@marknotton/svgenius-core/format"
-import { activeCustom, buildExport, defaultLayout, hashCode, mergeImport, newId, PREVIEW_PX, runSpec, SIDEBAR } from "@marknotton/svgenius-core/settings"
+import { activeCustom, buildExport, defaultLayout, hashCode, mergeImport, newId, PREVIEW_PX, runSpec } from "@marknotton/svgenius-core/settings"
 import { exportNames } from "@marknotton/svgenius-core/rename"
 import { fileTags } from "@marknotton/svgenius-core/tags"
 import { LIVE_DEBOUNCE_MS } from "@marknotton/svgenius-core/config"
 import { probePlugin } from "@marknotton/svgenius-core/optimiser"
-import { canReveal, defaultAppName, isPasted, openInDefaultApp, errorMessage, exportSvgFile, exportSvgs, listenFor, listenForDrops, listenForOpenedFiles, listenForQuit, quitApp, setUnsavedGuard, openJson, openPlugin, openProjectFile, PROJECT_EXT, pickSvgs, readProjectFile, reveal, saveJson, saveProjectFile } from "./lib/platform"
+import { canOverwrite, canReveal, defaultAppName, overwriteSvgs, isPasted, openInDefaultApp, errorMessage, exportSvgFile, exportSvgs, listenFor, listenForDrops, listenForOpenedFiles, listenForQuit, quitApp, setUnsavedGuard, openJson, openPlugin, openProjectFile, PROJECT_EXT, pickSvgs, readProjectFile, reveal, saveJson, saveProjectFile } from "./lib/platform"
 import { buildProject, countChanges, readProject } from "./lib/project"
 import { baseName, loadLinked, relinkFromFile, relinkFromFolders } from "./lib/links"
 import { MissingBar, MissingDialog } from "./components/MissingFiles"
@@ -48,7 +57,7 @@ import { listenForCommands, textFocus, useCommands } from "@marknotton/svgenius-
 import { useFileWatch } from "./hooks/useFileWatch"
 import { AddDialog, type AddMode } from "@marknotton/svgenius-ui/components/AddDialog"
 import { looksLikeSvg } from "@marknotton/svgenius-core/svgImport"
-import type { AppSettings, ArtAdjust, CustomPlugin, DesignPrinciple, SmartCounts, SvgItem, SvgoSettings } from "@marknotton/svgenius-core/types"
+import type { AppSettings, ArtAdjust, AttrRule, CustomPlugin, DesignPrinciple, Replacement, RuleMatches, SmartCounts, SvgItem, SvgoSettings } from "@marknotton/svgenius-core/types"
 import { buildPrinciplesExport, gridOf, IDENTITY, isIdentity, mergePrinciples, variationAdjust } from "@marknotton/svgenius-core/designPrinciples"
 import { shapeMaskUrl, type GuideShape } from "@marknotton/svgenius-core/shapes"
 import { Quickview } from "@marknotton/svgenius-ui/components/Quickview"
@@ -61,6 +70,13 @@ const lastView: { focusId?: string | null, sidebarTab?: "preset" | "names" | "fi
 })()
 
 /** The open project, across a reload: sessionStorage survives ⌘R but not a fresh launch, like the list itself */
+/** A checkbox for the export dialog, whose body is drawn once: it keeps its own state */
+function KeepStructureField({ initial, onChange }: { initial: boolean, onChange: (on: boolean) => void }) {
+  const [on, setOn] = useState(initial)
+  return <Toggle label="Keep folder structure" hint="Recreate sub-folders inside the export folder (or zip). Off puts every file in one folder"
+    checked={on} onChange={(v) => { setOn(v); onChange(v) }} />
+}
+
 const PROJECT_KEY = "svgenius:project"
 const lastProject: { project?: { path: string | null, name: string } | null, savedSig?: string | null } = (() => {
   try { return JSON.parse(sessionStorage.getItem(PROJECT_KEY) ?? "{}") } catch { return {} }
@@ -83,7 +99,7 @@ interface WorkspaceProps {
 }
 
 function Workspace({ settings, update, loadError }: WorkspaceProps) {
-  const { items, ready, itemsRef, addPaths, addPasted, remove, clear, setPreset, setFlag, editSource, revertSource, travelSource, replaceAll, setConfig, setAdjust, optimise, reloadFromDisk, forceRender, relink, lose } = useItems()
+  const { items, ready, itemsRef, addPaths, addPasted, remove, clear, setPreset, setFlag, editSource, commitSource, revertSource, travelSource, replaceAll, setConfig, setAdjust, optimise, reloadFromDisk, forceRender, relink, lose } = useItems()
   // Once there are files, get the code editor ready before anyone opens it
   const hasItems = items.length > 0
   useEffect(() => { if (hasItems) preloadMonaco() }, [hasItems])
@@ -129,6 +145,9 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
   const [nameFlash, setNameFlash] = useState<{ id: string, n: number } | null>(null)
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [selection, setSelection] = useState<Set<string>>(new Set())
+  // Folders hidden (true) or shown again (false) in the list, sub-folders following their parent
+  // unless set themselves. Nothing is removed
+  const [hiddenDirs, setHiddenDirs] = useState<Map<string, boolean>>(new Map())
   const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState(false)
   const anchor = useRef<string | null>(null)
@@ -136,6 +155,9 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
   const focusIdRef = useRef(focusId)
   focusIdRef.current = focusId
   const [sidebarTab, setSidebarTab] = useState<"preset" | "names" | "file">(() => lastView.sidebarTab ?? "preset")
+  const sidebarTabRef = useRef(sidebarTab)
+  sidebarTabRef.current = sidebarTab
+  const tabBeforeClick = useRef<"preset" | "names" | "file" | null>(null)
   // Remember where you were, so a refresh lands back on the same file and editor
   useEffect(() => {
     try { sessionStorage.setItem("svgenius:view", JSON.stringify({ focusId, sidebarTab, markupOpen })) } catch { /* unavailable */ }
@@ -324,14 +346,26 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
 
   // ── Selection ───────────────────────────────────────────────────────────────
 
-  // Drop selected ids that no longer exist
+  // Drop selected ids that no longer exist, or sit in a hidden folder
   useEffect(() => {
     setSelection((sel) => {
-      const ids = new Set(items.map((i) => i.id))
+      const ids = new Set(items.filter((i) => !isHiddenDir(dirOf(i), hiddenDirs)).map((i) => i.id))
       const next = new Set([...sel].filter((id) => ids.has(id)))
       return next.size === sel.size ? sel : next
     })
+  }, [items, hiddenDirs])
+
+  // A hidden folder that's no longer in the list (all its files removed) is forgotten
+  useEffect(() => {
+    setHiddenDirs((hidden) => {
+      if (hidden.size === 0) return hidden
+      const dirs = new Set(items.map(dirOf))
+      const next = new Map([...hidden].filter(([h]) => [...dirs].some((d) => inFolder(d, h))))
+      return next.size === hidden.size ? hidden : next
+    })
   }, [items])
+  // What the folder tree lets through, before search and filters
+  const inView = useMemo(() => (hiddenDirs.size ? items.filter((i) => !isHiddenDir(dirOf(i), hiddenDirs)) : items), [items, hiddenDirs])
 
   // Finder-style: Shift extends a range from the last clicked row
   const rangeTo = useCallback((sel: Set<string>, id: string) => {
@@ -363,9 +397,18 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
   /** A click opens the row in the inspector. Only the checkbox (or ⌘/Shift-click) changes the selection */
   const rowClick = useCallback((id: string, e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey) return toggle(id, e)
+    // A double-click is two clicks first: remember the tab the first one found, to put back
+    if (e.detail <= 1) tabBeforeClick.current = sidebarTabRef.current
     setFocusId(id)
     setSidebarTab("file")
   }, [toggle])
+  /** Double-click: the editor opens, but the sidebar tab stays where it was */
+  const openMarkupFromRow = useCallback((id: string) => {
+    setFocusId(id)
+    setMarkupOpen(true)
+    if (tabBeforeClick.current) setSidebarTab(tabBeforeClick.current)
+    tabBeforeClick.current = null
+  }, [])
 
   /** Cycles the flag colour. On a selected row it flags every selected file; Alt-click clears */
   const flagClick = useCallback((id: string, e: MouseEvent) => {
@@ -391,9 +434,9 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
     measureArt(todo).then((n) => { if (n) setMeasured((m) => m + 1) })
   }, [items, filters, queryShapes, measured])
   const filtered = useMemo(
-    () => (filterCount ? items.filter((i) => matchesFilters(i, filters, { tolerance })) : items),
+    () => (filterCount ? inView.filter((i) => matchesFilters(i, filters, { tolerance })) : inView),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [items, filters, filterCount, tolerance, measured])
+    [inView, filters, filterCount, tolerance, measured])
 
   const selectAll = (all: boolean) => setSelection(all ? new Set(shownItems.map((i) => i.id)) : new Set())
 
@@ -432,20 +475,37 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
 
   // Search by original or export name, plus shape:tall / vb:wide words; the rest of the list is hidden
   const usedFlags = useMemo(() => new Set(items.flatMap((i) => i.flag ? [i.flag as string] : [])), [items])
+  // Related words: searching "garden" also finds lawn, flower, park… and ranks by how close
+  const queryWords = useMemo(() => queryShapes.rest.split(/\s+/).filter((w) => /^[a-z]{2,}$/.test(w)), [queryShapes])
+  const wordTable = useRelated(queryWords.length > 0)
+  const relatedRank = useMemo(() => {
+    if (!wordTable.vectors || queryWords.length === 0) return null
+    const near = queryWords.map((w) => neighbours(wordTable.vectors!, w))
+    const rank = new Map<string, number>()
+    for (const i of filtered) {
+      const score = relevance(i, queryWords, near)
+      if (score > 0) rank.set(i.id, score)
+    }
+    return rank
+  }, [wordTable.vectors, queryWords, filtered])
   const searched = useMemo(() => {
     const { tokens, is, rest: q } = queryShapes
     if (!q && !tokens.length && !is.length) return filtered
     return filtered.filter((i) => (!q || i.name.toLowerCase().includes(q) || i.relPath.toLowerCase().includes(q)
-      || (previewNames?.get(i.id) ?? "").toLowerCase().includes(q))
+      || (previewNames?.get(i.id) ?? "").toLowerCase().includes(q) || (relatedRank?.has(i.id) ?? false))
       && tokens.every((t) => (shapeOf(filters.markup === "output" ? i.result?.output : i.source, t.by, tolerance) === t.shape) === t.has)
       && is.every((t) => isTuned(i) === t.has))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtered, queryShapes, previewNames, filters.markup, tolerance, measured])
+  }, [filtered, queryShapes, previewNames, filters.markup, tolerance, measured, relatedRank])
 
   // Sort what's left after search and filters
   const [sort, setSortState] = useState<SortState>(sortStore.get)
   const setSort = (next: Partial<SortState>) => setSortState((s) => { const v = { ...s, ...next }; sortStore.set(v); return v })
-  const shownItems = useMemo(() => sortItems(searched, sort, settings), [searched, sort, settings])
+  const shownItems = useMemo(() => {
+    const sorted = sortItems(searched, sort, settings)
+    // While searching by related words the best matches lead; the chosen sort orders the ties
+    return relatedRank ? [...sorted].sort((a, b) => (relatedRank.get(b.id) ?? 0) - (relatedRank.get(a.id) ?? 0)) : sorted
+  }, [searched, sort, settings, relatedRank])
   const sortMenu = (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
     const tick = (on: boolean, label: string) => `${on ? "✓" : "\u2003"}  ${label}`
@@ -513,17 +573,79 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
   const readyCount = targets.filter(isFresh).length
   const failedCount = targets.filter((i) => i.status === "error").length
 
-  // Export writes the results already on screen; the footer only enables it
-  // once every target is up to date
-  const doExport = async (clearAfter = false, zip = false) => {
-    const list = targets
-    const ready = list.filter(isFresh)
-    const results = new Map(ready.map((i) => [i.id, i.result]))
-    if (ready.length === 0) {
-      push({ tone: "error", text: "Nothing to export. Check the files for errors." })
+  // Save: brings stale previews up to date, then writes each result over its file (the After becomes the Before).
+  // `only` limits it to some files, e.g. one from its right-click menu
+  const applyToFiles = async (only?: SvgItem[]) => {
+    const files = only ?? targets
+    if (files.length === 0) return
+    // Bring previews up to date first, so the count is what will really change
+    const stale = files.filter((i) => !isFresh(i) && i.status !== "error" && !isBlocked(i))
+    const fresh = stale.length ? await run(stale) : new Map<string, NonNullable<SvgItem["result"]>>()
+    const changes = files.flatMap((i) => {
+      const r = fresh.get(i.id) ?? (isFresh(i) ? i.result : undefined)
+      return r && r.output !== i.source ? [{ id: i.id, output: r.output }] : []
+    })
+    if (changes.length === 0) {
+      await dialogs.confirm({
+        title: "No changes to save",
+        body: <p>{files.length === 1 ? "This file already matches" : `All ${files.length} files already match`} their optimised result, so there is nothing to apply.</p>,
+        confirmLabel: "Close",
+        hideCancel: true
+      })
       return
     }
-    const plan = planExport(ready, settings.keepStructure, exportNames(ready, settings.rename))
+    const onDisk = changes.filter((c) => { const it = files.find((i) => i.id === c.id); return it && canOverwrite(it.path) && !it.missing })
+    const inApp = changes.length - onDisk.length
+    const ok = await dialogs.confirm({
+      title: `Save changes to ${plural(changes.length, "file")}?`,
+      body: <>
+        {onDisk.length > 0 && <p>This overwrites {plural(onDisk.length, "original file")} on disk with the optimised result. What you see as After becomes the Before.</p>}
+        {inApp > 0 && <p>{plural(inApp, "file")} {inApp === 1 ? "has" : "have"} no file on disk to write to (pasted or opened in a browser), so {inApp === 1 ? "it is" : "they are"} only updated here. Use Export to save {inApp === 1 ? "it" : "them"} out.</p>}
+        {changes.length < files.length && <p className="text-2">The other {files.length - changes.length} already match their result and are left as they are.</p>}
+        {onDisk.length > 0 && <p className="text-2">The originals can't be recovered from SVGenius afterwards, so keep a copy if you need one.</p>}
+      </>,
+      confirmLabel: `Save ${plural(changes.length, "file")}`,
+      danger: onDisk.length > 0
+    })
+    if (!ok) return
+    try {
+      if (onDisk.length) {
+        const paths = new Map(files.map((i) => [i.id, i.path]))
+        await overwriteSvgs(onDisk.map((c) => ({ path: paths.get(c.id)!, contents: c.output })))
+      }
+    } catch (e) {
+      push({ tone: "error", text: `Couldn't save over the files: ${errorMessage(e)}. Any already written will reload from disk` })
+      return
+    }
+    for (const c of changes) commitSource(c.id, c.output)
+    push({ tone: "success", text: `${onDisk.length ? `Saved ${plural(onDisk.length, "file")} to disk` : "Updated here"}${inApp && onDisk.length ? `, and updated ${plural(inApp, "file")} here only` : ""}. Previews will refresh from the new markup` })
+  }
+
+  // Save: asks first, brings any stale previews up to date, then writes everything out
+  const doExport = async (clearAfter = false, zip = false, only?: SvgItem[]) => {
+    const list = only ?? targets
+    if (list.length === 0) return
+    // The dialog's own copy of the setting, kept in step with Settings and the File names panel
+    let keep = settings.keepStructure
+    const ok = await dialogs.confirm({
+      title: `Export ${plural(list.length, "file")}?`,
+      body: <>
+        <p>Every file is optimised with its current settings and {zip ? "saved as a zip" : "written to the folder you pick"}.</p>
+        <KeepStructureField initial={keep} onChange={(on) => { keep = on; update((s) => ({ ...s, keepStructure: on })) }} />
+        {clearAfter && <p className="text-2">The saved files are then cleared from the list.</p>}
+      </>,
+      confirmLabel: zip ? "Save zip" : "Save"
+    })
+    if (!ok) return
+    const stale = list.filter((i) => !isFresh(i) && i.status !== "error" && !isBlocked(i))
+    const fresh = stale.length ? await run(stale) : new Map<string, NonNullable<SvgItem["result"]>>()
+    const ready = list.filter((i) => fresh.has(i.id) || isFresh(i))
+    const results = new Map(ready.map((i) => [i.id, fresh.get(i.id) ?? i.result]))
+    if (ready.length === 0) {
+      push({ tone: "error", text: "Nothing to save. Check the files for errors." })
+      return
+    }
+    const plan = planExport(ready, keep, exportNames(ready, settings.rename))
     try {
       const confirmReplace = (clashes: string[]) =>
         dialogs.confirm({
@@ -744,7 +866,16 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
     snapNext.current = false
     setSavedSig(projectSig)
   }, [project, projectSig])
-  const dirty = !!project && savedSig !== null && projectSig !== savedSig
+  // Not before the list has been restored: an empty list isn't a change
+  const dirty = ready && !!project && savedSig !== null && projectSig !== savedSig
+  // A project remembered across a reload, whose files didn't come back: nothing is open, so there's nothing to lose
+  const checkedStale = useRef(false)
+  useEffect(() => {
+    if (!ready || checkedStale.current) return
+    checkedStale.current = true
+    if (project && itemsRef.current.length === 0 && savedSig !== null && projectSig !== savedSig) { setProject(null); setSavedSig(null) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready])
   useEffect(() => { setUnsavedGuard(dirty) }, [dirty])
   const dirtyRef = useRef(dirty)
   dirtyRef.current = dirty
@@ -900,7 +1031,8 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (t.closest("input, textarea, select, [contenteditable]") || document.querySelector(".modal")) return
+      // Checkboxes keep focus after a click, so they mustn't block the shortcut
+      if (t.closest("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable]") || document.querySelector(".modal")) return
       if ((e.key === "Delete" || e.key === "Backspace") && selection.size) {
         e.preventDefault()
         removeIds(selection)
@@ -909,6 +1041,65 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [selection, removeIds])
+
+  // ── Folder tree ─────────────────────────────────────────────────────────────
+  const toggleHiddenDir = useCallback((path: string) => {
+    setHiddenDirs((hidden) => {
+      const hide = !isHiddenDir(path, hidden)
+      const next = new Map<string, boolean>()
+      // Settings inside this folder are replaced: it and everything beneath it now agree
+      for (const [k, v] of hidden) if (k !== path && !inFolder(k, path)) next.set(k, v)
+        else if (k !== path && inFolder(k, path)) continue
+      // Only worth remembering when it differs from what the parent already gives
+      if (hide !== isHiddenDir(parentDir(path), next)) next.set(path, hide)
+      return next
+    })
+  }, [])
+  /** Hide every other folder. Run again on the same folder to show them all */
+  const isolateFolder = useCallback((path: string) => {
+    const list = itemsRef.current.filter((i) => dirOf(i) !== "")
+    const isolated = list.every((i) => inFolder(dirOf(i), path) === !isHiddenDir(dirOf(i), hiddenDirs))
+    if (isolated) return setHiddenDirs(new Map())
+    const next = new Map<string, boolean>()
+    for (const i of list) next.set(dirOf(i).split("/")[0], true)
+    next.set(path, false)
+    setHiddenDirs(next)
+  }, [itemsRef, hiddenDirs])
+  /** A file in the tree opens in the sidebar, and the list scrolls to it */
+  const treeFileClick = useCallback((id: string, e: MouseEvent) => {
+    rowClick(id, e)
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return
+    requestAnimationFrame(() => document.querySelector(`.file-list [data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }))
+  }, [rowClick])
+  const selectFolder = useCallback((_path: string, ids: string[], on: boolean) => {
+    setSelection((sel) => {
+      const next = new Set(sel)
+      for (const id of ids) { if (on) next.add(id); else next.delete(id) }
+      return next
+    })
+  }, [])
+  const folderMenu = useCallback((path: string, e: MouseEvent) => {
+    const inside = itemsRef.current.filter((i) => inFolder(dirOf(i), path))
+    const hiddenHere = isHiddenDir(path, hiddenDirs)
+    const others = itemsRef.current.filter((i) => dirOf(i) !== "")
+    const isolated = others.every((i) => inFolder(dirOf(i), path) === !isHiddenDir(dirOf(i), hiddenDirs))
+    const visible = inside.filter((i) => !isHiddenDir(dirOf(i), hiddenDirs))
+    const allPicked = visible.length > 0 && visible.every((i) => selection.has(i.id))
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: hiddenHere ? "Show folder" : "Hide folder", run: () => toggleHiddenDir(path) },
+        { label: isolated ? "Show all folders" : "Hide all but this folder", run: () => isolateFolder(path) },
+        { label: allPicked ? `Deselect ${plural(visible.length, "file")}` : `Select ${plural(visible.length, "file")}`, run: () => selectFolder(path, visible.map((i) => i.id), !allPicked), disabled: visible.length === 0 },
+        "-",
+        { label: `Save changes in this folder (${plural(visible.length, "file")})`, run: () => { void applyToFiles(visible) }, disabled: visible.length === 0 },
+        { label: `Export this folder (${plural(visible.length, "file")})…`, run: () => { void doExport(false, false, visible) }, disabled: visible.length === 0 },
+        "-",
+        { label: `Remove folder (${plural(inside.length, "file")}) from the list`, danger: true, run: () => removeIds(new Set(inside.map((i) => i.id))) }
+      ]
+    })
+  }, [itemsRef, hiddenDirs, selection, toggleHiddenDir, isolateFolder, selectFolder, removeIds, applyToFiles, doExport])
 
   // Right-click a row
   const rowMenu = useCallback((id: string, e: MouseEvent) => {
@@ -922,6 +1113,7 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
       items: [
         { label: "Open in editor", run: () => openMarkup(id) },
         { label: "Quick Edit    Space", run: () => openQuickviewRef.current(id), disabled: item.source === undefined },
+        { label: "Save changes", run: () => { void applyToFiles([item]) }, disabled: item.source === undefined || isBlocked(item) },
         { label: "Export optimised SVG…", run: () => exportOneRef.current(id), disabled: item.source === undefined || isBlocked(item) },
         ...(canReveal && !isPasted(item.path) ? [
           { label: "Open in default app…", run: () => openExternally("open", item.path) },
@@ -933,7 +1125,7 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
         ...(inSelection ? [{ label: `Remove ${plural(selection.size, "selected file")}`, danger: true, run: () => removeIds(new Set(selection)) }] : [])
       ]
     })
-  }, [itemsRef, selection, removeIds, openMarkup, openExternally])
+  }, [itemsRef, selection, removeIds, openMarkup, openExternally, applyToFiles])
 
   // Settings: ⌘, from the menu or the keyboard
   useEffect(() => {
@@ -964,6 +1156,14 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
   // Phone-sized windows: the sidebar becomes a drawer along the bottom, with
   // its own height (kept per device, it's about the screen, not the work)
   const narrow = winW < 760
+  // The folder tree: open beside the list, or (phone-sized) as a panel over it that starts closed
+  const hasFolders = useMemo(() => items.some((i) => dirOf(i) !== ""), [items])
+  const [treeOpen, setTreeOpen] = useState(() => {
+    try { const v = localStorage.getItem("svgenius:tree"); if (v !== null) return v === "1" } catch { /* unavailable */ }
+    return window.innerWidth >= 760
+  })
+  useEffect(() => { try { localStorage.setItem("svgenius:tree", treeOpen ? "1" : "0") } catch { /* unavailable */ } }, [treeOpen])
+  const showTree = hasFolders && treeOpen
   const [drawerH, setDrawerH] = useState(() => {
     try { const v = Number(localStorage.getItem("svgenius:drawer")); if (v > 0) return v } catch { /* unavailable */ }
     return Math.round(window.innerHeight * DRAWER.default)
@@ -975,8 +1175,29 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
     return () => window.removeEventListener("resize", onResize)
   }, [])
 
+  // Panels: the dock's layout, with the editor tools side that goes with it
+  const dock = useRef<DockHandle>(null)
+  const applyLayoutSettings = useCallback((id: LayoutId) => {
+    const toolbar = findLayout(id)?.editorToolbar
+    if (toolbar) update((s) => (s.editorToolbar === toolbar ? s : { ...s, editorToolbar: toolbar }))
+  }, [update])
+  const chooseLayout = useCallback((id: LayoutId) => dock.current?.apply(id), [])
+  useEffect(() => listenFor<string>("menu:layout", (id) => { if (findLayout(id)) chooseLayout(id as LayoutId) }), [chooseLayout])
+  const layoutMenu = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    setMenu({
+      x: r.left, y: r.top - 8,
+      items: [
+        ...LAYOUTS.map((l) => ({ label: l.label, run: () => chooseLayout(l.id) })),
+        "-",
+        { label: "Reset layout", run: () => resetLayout() }
+      ]
+    })
+  }
+
   const resetLayout = useCallback(() => {
     update((s) => ({ ...s, ...defaultLayout(), previewCss: s.previewCss, previewCssEnabled: s.previewCssEnabled }))
+    dock.current?.apply("default")
     setCssOpen(false)
     push({ tone: "info", text: "Layout reset" })
   }, [update, push])
@@ -1010,6 +1231,8 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
         : { galleryPx: px < 0 ? PREVIEW_PX.gallery.default : px })}
       details={settings.showDetails}
       onDetails={() => setViewPrefs({ showDetails: !settings.showDetails })}
+      compare={settings.listCompare}
+      onCompare={() => setViewPrefs({ listCompare: !settings.listCompare })}
       circle={settings.circleOverlay}
       onCircle={() => setViewPrefs({ circleOverlay: !settings.circleOverlay })}
       clip={settings.circleClip}
@@ -1115,6 +1338,29 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
     }
     return c
   }, [items, shownItems, editing, presetFor])
+  // Find & replace and attribute rules: which of the edited preset's files each one matches (in their current markup)
+  const ruleMatches = useMemo<RuleMatches>(() => {
+    const replace: Record<string, string[]> = {}
+    const attrs: Record<string, string[]> = {}
+    const { replacements, attrRules } = editing.settings
+    for (const r of replacements) replace[r.id] = []
+    for (const r of attrRules) attrs[r.id] = []
+    const ready = attrRules.filter((r) => r.enabled)
+    for (const i of items) {
+      if (i.config || presetFor(i).id !== editing.id || !i.source) continue
+      for (const r of replacements) if (r.find && countMatches(i.source, r) > 0) replace[r.id]?.push(i.id)
+      if (ready.length) attrRuleHits(i.source, ready).forEach((n, k) => { if (n > 0) attrs[ready[k]!.id]?.push(i.id) })
+    }
+    return { replace, attrs }
+  }, [items, editing, presetFor])
+  // The button beside a rule's count: the list's filters become just that rule
+  const showFiltered = useCallback((rule: Partial<FilterRule> & { field: FilterRule["field"] }) => {
+    setQuery("")
+    setFilters({ match: "all", markup: "source", rules: [{ ...createFilterRule(rule.field), ...rule }] })
+    setFiltersOpen(true)
+  }, [])
+  const showReplace = useCallback((r: Replacement) => showFiltered({ field: "text", value: r.find, regex: r.regex, caseSensitive: r.caseSensitive }), [showFiltered])
+  const showAttrRule = useCallback((r: AttrRule) => showFiltered({ field: "attrRule", value: describeAttrRule(r), attrRule: r }), [showFiltered])
   // Smart Sizing › step through a rule's files: scroll the list to the row and flash it
   const revealItem = useCallback((id: string) => {
     const row = document.querySelector<HTMLElement>(`.file-list [data-id="${CSS.escape(id)}"]`)
@@ -1183,22 +1429,31 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
-  return (
-    <PreviewCssContext.Provider value={appliedCss}>
-    <RenderAnywayContext.Provider value={forceRender}>
-    <CanvasBgContext.Provider value={canvasBg}>
-    <GuideShapeContext.Provider value={guideShape}>
-      <div className={`app${guideShape !== "circle" ? " has-shape-mask" : ""}${narrow ? " is-narrow" : ""}${canvasBg.value.checker ? "" : " no-checker"}${canvasBg.value.colour ? " has-colour" : ""}${settings.circleOverlay ? " show-circle" : ""}${settings.circleClip ? " show-clip" : ""}`} style={{ "--panel-w": `${sidebarWidth}px`, "--drawer-h": `${drawerH}px`, "--canvas-solid": solid ?? undefined, "--circle": settings.circleColour ?? undefined, "--circle-tint": settings.circleColour ? `color-mix(in srgb, ${settings.circleColour} 22%, transparent)` : undefined, "--shape-mask": guideShape !== "circle" ? shapeMaskUrl(guideShape) : undefined } as CSSProperties}>
-        <AppBar />
-        <div className="workspace">
-          <main className="workspace__main">
+  // Beside the list, or (phone-sized) over it so the settings drawer stays put
+  const folderTree = showTree && items.length > 0 ? (
+    <FolderTree items={items} selection={selection} hidden={hiddenDirs}
+      onToggleHidden={toggleHiddenDir} onSelectFolder={selectFolder} onFolderMenu={folderMenu}
+      focusId={focusId} onFile={treeFileClick} onToggleFile={toggle}
+      onShowAll={() => setHiddenDirs(new Map())} onClose={() => setTreeOpen(false)} />
+  ) : null
+
+  // The panels' contents: in the dock each is a panel, on a phone they share the drawer
+  const listView = (
+    <>
             {items.length === 0 ? (
               <EmptyState onAddFiles={addFiles} onAddFolder={addFolder} onPaste={() => setAdding({ mode: "paste" })} onOpenProject={() => openProjectRef.current()}
                 onOpenRecent={(r) => (r.kind === "project" ? openProjectRef.current(r.path) : add([r.path]))} />
             ) : (
               <FileList
                 items={shownItems}
-                total={items.length}
+                total={inView.length}
+                compare={settings.listCompare}
+                leading={hasFolders ? (
+                  <button className={`btn btn--ghost btn--sm${showTree ? " is-on" : ""}`} onClick={() => setTreeOpen((o) => !o)} aria-pressed={showTree} aria-label="Folders"
+                    title={showTree ? "Hide the folder tree" : "Show the folder tree: hide, select or remove whole folders"}>
+                    <IconPanelLeft />
+                  </button>
+                ) : undefined}
                 query={query}
                 onQuery={setQuery}
                 selection={selection}
@@ -1208,7 +1463,7 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
                 onToggle={toggle}
                 onRowClick={rowClick}
                 // Double-click opens the editor in the advanced view only (the right-click menu always can)
-                onOpenMarkup={settings.advanced ? openMarkup : noop}
+                onOpenMarkup={settings.advanced ? openMarkupFromRow : noop}
                 canOpen={settings.advanced}
                 onExportName={(id) => { setSidebarTab("names"); setNameFlash((f) => ({ id, n: (f?.n ?? 0) + 1 })) }}
                 focusId={focusId}
@@ -1249,37 +1504,14 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
                 </>}
               />
             )}
-          </main>
-          {narrow ? (
-            <Divider horizontal width={drawerH} onResize={setDrawerH}
-              onReset={() => setDrawerH((h) => clampDrawer(h > DRAWER.min + 20 ? DRAWER.min : window.innerHeight * DRAWER.default))} />
-          ) : (
-            <Divider
-              width={sidebarWidth}
-              onResize={(sidebarWidth) => update((s) => ({ ...s, sidebarWidth }))}
-              onReset={() => update((s) => ({ ...s, sidebarWidth: SIDEBAR.default }))}
-            />
-          )}
-          {/* Until there are files, the settings are there to look at, not to change. Advanced still toggles */}
-          <aside className={`sidebar${items.length ? "" : " is-idle"}`}>
-            <div className="sidebar__tabs" role="tablist">
-              <button role="tab" aria-selected={sidebarTab === "preset"} className={`sidebar__tab${sidebarTab === "preset" ? " is-active" : ""}`}
-                onClick={() => setSidebarTab("preset")}>Config</button>
-              <button role="tab" aria-selected={sidebarTab === "names"} className={`sidebar__tab${sidebarTab === "names" ? " is-active" : ""}`}
-                onClick={() => setSidebarTab("names")}>File names{settings.rename.enabled && <span className="flag__dot" />}</button>
-              {focused ? (
-                <div role="tab" aria-selected={sidebarTab === "file"} className={`sidebar__tab sidebar__tab--file${sidebarTab === "file" ? " is-active" : ""}`}>
-                  <button className="sidebar__tab-label" title={focused.path} onClick={() => setSidebarTab("file")}>{focused.name}</button>
-                  <button className="sidebar__tab-close" aria-label="Close file" title="Close file"
-                    onClick={() => { setFocusId(null); setSidebarTab("preset") }}><IconX width={10} height={10} /></button>
-                </div>
-              ) : null}
-              <AdvancedToggle advanced={settings.advanced} onAdvanced={(advanced) => update((s) => ({ ...s, advanced }))} />
-            </div>
-            {sidebarTab === "names" ? (
+    </>
+  )
+  const namesView = (
               <RenamePanel rename={settings.rename} items={targets.filter((i) => i.status !== "error")} highlight={nameFlash}
-                onChange={(rename) => update((s) => ({ ...s, rename }))} />
-            ) : sidebarTab === "file" && focused ? (
+                onChange={(rename) => update((s) => ({ ...s, rename }))}
+                keepStructure={settings.keepStructure} onKeepStructure={(keepStructure) => update((s) => ({ ...s, keepStructure }))} />
+  )
+  const fileView = focused ? (
               <FileInspector
                 item={focused}
                 frame={frameFor(focused)}
@@ -1328,7 +1560,10 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
                   onShape: (guideShape) => update((s) => ({ ...s, guideShape }))
                 }}
               />
-            ) : (
+  ) : (
+    <p className="dock-empty text-3">Click a file in the list to see its SVG data here.</p>
+  )
+  const configView = (
               <ConfigPanel
                 settings={settings}
                 preset={editing}
@@ -1352,9 +1587,53 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
                 onRemovePlugin={removePlugin}
                 onManagePrinciples={() => managePrinciples(editing.settings.designPrincipleId)}
                 smartCounts={smartCounts} onRevealFile={revealItem}
+                ruleMatches={ruleMatches} onShowReplace={showReplace} onShowAttrRule={showAttrRule}
               />
-            )}
+  )
+
+  return (
+    <PreviewCssContext.Provider value={appliedCss}>
+    <RenderAnywayContext.Provider value={forceRender}>
+    <CanvasBgContext.Provider value={canvasBg}>
+    <GuideShapeContext.Provider value={guideShape}>
+      <div className={`app${guideShape !== "circle" ? " has-shape-mask" : ""}${narrow ? " is-narrow" : ""}${canvasBg.value.checker ? "" : " no-checker"}${canvasBg.value.colour ? " has-colour" : ""}${settings.circleOverlay ? " show-circle" : ""}${settings.circleClip ? " show-clip" : ""}`} style={{ "--panel-w": `${sidebarWidth}px`, "--drawer-h": `${drawerH}px`, "--canvas-solid": solid ?? undefined, "--circle": settings.circleColour ?? undefined, "--circle-tint": settings.circleColour ? `color-mix(in srgb, ${settings.circleColour} 22%, transparent)` : undefined, "--shape-mask": guideShape !== "circle" ? shapeMaskUrl(guideShape) : undefined } as CSSProperties}>
+        <AppBar />
+        <div className="workspace">
+          {narrow ? (<>
+          <main className="workspace__main">
+            {folderTree}
+            {listView}
+          </main>
+          <Divider horizontal width={drawerH} onResize={setDrawerH}
+            onReset={() => setDrawerH((h) => clampDrawer(h > DRAWER.min + 20 ? DRAWER.min : window.innerHeight * DRAWER.default))} />
+          {/* Until there are files, the settings are there to look at, not to change. Advanced still toggles */}
+          <aside className={`sidebar${items.length ? "" : " is-idle"}`}>
+            <div className="sidebar__tabs" role="tablist">
+              <button role="tab" aria-selected={sidebarTab === "preset"} className={`sidebar__tab${sidebarTab === "preset" ? " is-active" : ""}`}
+                onClick={() => setSidebarTab("preset")}>Config</button>
+              <button role="tab" aria-selected={sidebarTab === "names"} className={`sidebar__tab${sidebarTab === "names" ? " is-active" : ""}`}
+                onClick={() => setSidebarTab("names")}>File names{settings.rename.enabled && <span className="flag__dot" />}</button>
+              {focused ? (
+                <div role="tab" aria-selected={sidebarTab === "file"} className={`sidebar__tab sidebar__tab--file${sidebarTab === "file" ? " is-active" : ""}`}>
+                  <button className="sidebar__tab-label" title={focused.path} onClick={() => setSidebarTab("file")}>{focused.name}</button>
+                  <button className="sidebar__tab-close" aria-label="Close file" title="Close file"
+                    onClick={() => { setFocusId(null); setSidebarTab("preset") }}><IconX width={10} height={10} /></button>
+                </div>
+              ) : null}
+              <AdvancedToggle advanced={settings.advanced} onAdvanced={(advanced) => update((s) => ({ ...s, advanced }))} />
+            </div>
+            {sidebarTab === "names" ? namesView : sidebarTab === "file" && focused ? fileView : configView}
           </aside>
+          </>) : (
+            <Dock ref={dock} sidebarWidth={sidebarWidth} showFolders={showTree && items.length > 0}
+              onFoldersClosed={() => setTreeOpen(false)} tab={sidebarTab} onTab={setSidebarTab}
+              fileName={focused?.name ?? null} onLayout={applyLayoutSettings}
+              content={{
+                idle: items.length === 0,
+                configActions: <AdvancedToggle advanced={settings.advanced} onAdvanced={(advanced) => update((s) => ({ ...s, advanced }))} />,
+                render: { list: () => listView, config: () => configView, names: () => namesView, file: () => fileView, folders: () => folderTree }
+              }} />
+          )}
         </div>
         <Footer
           items={items}
@@ -1366,15 +1645,14 @@ function Workspace({ settings, update, loadError }: WorkspaceProps) {
           live={settings.liveUpdates}
           onLive={(liveUpdates) => update((s) => ({ ...s, liveUpdates }))}
           busy={busy}
-          keepStructure={settings.keepStructure}
-          onKeepStructure={(keepStructure) => update((s) => ({ ...s, keepStructure }))}
           onOptimise={async () => {
             const res = await run(targets)
             if (res.size > 0) push({ tone: "success", text: `Optimised ${plural(res.size, "file")}. Ready to export` })
           }}
+          onApply={() => applyToFiles()}
           onExport={doExport}
           onReport={() => setReportOpen(true)}
-          brand={<BrandBar onSettings={() => setSettingsOpen(true)} onAbout={() => setAboutOpen(true)} />}
+          brand={<BrandBar onSettings={() => setSettingsOpen(true)} onAbout={() => setAboutOpen(true)} onLayout={narrow ? undefined : layoutMenu} />}
         />
         {reportOpen && (
           <ReportDialog entries={reportEntries} selected={selection} rename={settings.rename} onClose={() => setReportOpen(false)} />

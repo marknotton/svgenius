@@ -1,8 +1,9 @@
+import { RuleMatchCount } from "./RuleMatches"
 import { DiffBadge } from "./SettingsDiff"
 import { useDragSort } from "../hooks/useDragSort"
 import { IconDuplicate, IconGrip, IconPlus, IconTrash } from "../icons"
 import { ElementPicker } from "./ElementPicker"
-import { ACTIONS, CONDITIONS, isRuleReady } from "@marknotton/svgenius-core/attrRules"
+import { ACTIONS, CONDITIONS, isRuleReady, usesConditionAttr } from "@marknotton/svgenius-core/attrRules"
 import { createAttrRule, duplicateAfter } from "@marknotton/svgenius-core/settings"
 import type { AttrRule } from "@marknotton/svgenius-core/types"
 
@@ -11,9 +12,13 @@ import type { AttrRule } from "@marknotton/svgenius-core/types"
 interface Props {
   rules: AttrRule[]
   onChange: (rules: AttrRule[]) => void
+  /** Files each rule would change, by rule id */
+  matches?: Record<string, string[]>
+  /** Filters the file list to the files a rule would change */
+  onShowMatches?: (rule: AttrRule) => void
 }
 
-export function AttrRuleList({ rules, onChange }: Props) {
+export function AttrRuleList({ rules, onChange, matches, onShowMatches }: Props) {
   const patch = (id: string, p: Partial<AttrRule>) => onChange(rules.map((r) => (r.id === id ? { ...r, ...p } : r)))
   const active = rules.filter((r) => r.enabled && isRuleReady(r)).length
   const sort = useDragSort(rules, onChange)
@@ -74,7 +79,7 @@ export function AttrRuleList({ rules, onChange }: Props) {
                 onChange={(e) => patch(r.id, { then: e.target.value as AttrRule["then"] })}>
                 {ACTIONS.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
               </select>
-              {act.needsAttr && (
+              {act.needsAttr && !usesConditionAttr(r) && (
                 <input className="input input--sm input--mono" value={r.thenAttr} placeholder="attribute" spellCheck={false}
                   aria-label={`Attribute rule ${n} action attribute`} onChange={(e) => patch(r.id, { thenAttr: e.target.value })} />
               )}
@@ -87,6 +92,7 @@ export function AttrRuleList({ rules, onChange }: Props) {
             )}
 
             <div className="rule__row rule__row--indent rule__opts">
+              {ready && <RuleMatchCount ids={matches?.[r.id]} label={`Attribute rule ${n}`} onShow={onShowMatches && (() => onShowMatches(r))} />}
               <button type="button" className={`flag${r.caseSensitive ? " is-on" : ""}`} aria-pressed={r.caseSensitive}
                 title="Match case for element names, attribute names and values"
                 onClick={() => patch(r.id, { caseSensitive: !r.caseSensitive })}>Aa</button>

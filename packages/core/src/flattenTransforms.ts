@@ -31,8 +31,14 @@ function groupMovable(el: Element) {
   return !hasEffects(el, cs)
 }
 
+/** Identity once rounded to the precision, so translate(0 0) scale(1 1) never gets written */
+function nearIdentity(m: paper.Matrix, precision: number) {
+  const eps = 0.5 * Math.pow(10, -precision)
+  return Math.abs(m.a - 1) < eps && Math.abs(m.d - 1) < eps && Math.abs(m.b) < eps && Math.abs(m.c) < eps && Math.abs(m.tx) < eps && Math.abs(m.ty) < eps
+}
+
 function setTransform(el: Element, m: paper.Matrix, precision: number) {
-  if (m.isIdentity()) el.removeAttribute("transform")
+  if (nearIdentity(m, precision)) el.removeAttribute("transform")
   else el.setAttribute("transform", fmtMatrix(m, precision))
 }
 
@@ -48,13 +54,13 @@ function flattenIn(paper: Paper, parent: Element, m: paper.Matrix, precision: nu
         if (had) { el.removeAttribute("transform"); changed++ }
         changed += flattenIn(paper, el, total, precision)
       } else {
-        if (!m.isIdentity()) { setTransform(el, total, precision); changed++ }
+        if (!m.isIdentity() || had) { setTransform(el, total, precision); changed++ }
         changed += flattenIn(paper, el, new paper.Matrix(), precision)
       }
       continue
     }
 
-    if (total.isIdentity()) {
+    if (nearIdentity(total, precision)) {
       if (had) { el.removeAttribute("transform"); changed++ }
       continue
     }

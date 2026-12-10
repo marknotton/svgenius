@@ -179,6 +179,9 @@ export interface MagicKeylines {
 /** Ids of the files each Smart Sizing group and rule placed on their last run, in list order */
 export type SmartCounts = Record<MagicGroup, string[]> & { rules: string[][], groupRules: Record<MagicGroup, string[][]> }
 
+/** Find & replace and attribute rules: ids of the files each rule would match, by rule id */
+export interface RuleMatches { replace: Record<string, string[]>, attrs: Record<string, string[]> }
+
 /** What Smart Sizing did to one file */
 export interface MagicPick {
   group: MagicGroup

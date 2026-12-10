@@ -1,6 +1,7 @@
 import { canonicalColour } from "./cutOuts"
 import { newId } from "./settings"
-import type { Flag, SvgItem } from "./types"
+import type { AttrRule, Flag, SvgItem } from "./types"
+import { attrRuleHits } from "./attrRules"
 import { DEFAULT_SQUARE_TOLERANCE, isIdentity, magicGroup } from "./designPrinciples"
 import { getAttr, parseViewBox, rootTag, svgSize } from "./svgRoot"
 import { artworkBounds } from "./trim"
@@ -8,7 +9,7 @@ import { artworkBounds } from "./trim"
 // ── Advanced list filters ─────────────────────────────────────────────────────
 // Rules combine with "all" or "any". Each can be flipped to "doesn't".
 
-export type FilterField = "text" | "colour" | "element" | "attribute" | "flag" | "status" | "name" | "shape"
+export type FilterField = "text" | "colour" | "element" | "attribute" | "flag" | "status" | "name" | "shape" | "attrRule"
 export type FilterStatus = "optimised" | "pending" | "error" | "edited" | "own" | "tuned"
 
 export interface FilterRule {
@@ -20,6 +21,11 @@ export interface FilterRule {
   value: string
   /** Attribute value to look for (attribute rules only). Shape rules: "content" or "viewbox" */
   value2: string
+  /** Markup rules: match as a regular expression / respecting case (set by "show files" on a find & replace rule) */
+  regex?: boolean
+  caseSensitive?: boolean
+  /** Attribute-rule filters: the rule whose elements are being looked for */
+  attrRule?: AttrRule
 }
 
 export interface FilterSet {
@@ -55,6 +61,9 @@ export const FIELDS: Array<{ value: FilterField, label: string, hint: string }> 
   { value: "status", label: "Status", hint: "Optimised, waiting, failed, edited, own settings or tuned in Quick Edit" },
   { value: "shape", label: "Shape", hint: "Square, tall or wide, by the artwork itself or by the viewBox. Square tolerance is in Settings" }
 ]
+
+/** Not offered in the field list: made by "show files" on an attribute rule */
+export const ATTR_RULE_FIELD = { value: "attrRule" as const, label: "Attribute rule", hint: "Files where this attribute rule would change something" }
 
 export type Shape = "square" | "tall" | "wide"
 export const SHAPES: Array<{ value: Shape, label: string }> = [
@@ -222,7 +231,12 @@ function test(rule: FilterRule, item: SvgItem, svg: string | undefined, ctx: Fil
       if (v === "own") return !!item.config
       if (v === "tuned") return isTuned(item)
       return false
-    case "text": return !!svg && svg.toLowerCase().includes(v)
+    case "attrRule": return !!svg && !!rule.attrRule && attrRuleHits(svg, [{ ...rule.attrRule, enabled: true }])[0] > 0
+    case "text": {
+      if (!svg) return false
+      if (!rule.regex && !rule.caseSensitive) return svg.toLowerCase().includes(v)
+      try { return new RegExp(rule.regex ? rule.value : rule.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), rule.caseSensitive ? "" : "i").test(svg) } catch { return false }
+    }
     default: break
   }
   if (!svg) return false

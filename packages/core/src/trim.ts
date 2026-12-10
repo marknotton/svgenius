@@ -260,10 +260,7 @@ export function transformSvg(svg: string, b: ArtTransform) {
   const dy = (vb.h * b.offsetY) / 100
   const f = (n: number) => fmtNum(n, 4)
   const t = `translate(${f(cx + dx)} ${f(cy + dy)}) scale(${f(b.scale)}) translate(${f(-cx)} ${f(-cy)})`
-  const start = svg.indexOf(tag) + tag.length
-  const end = svg.lastIndexOf("</svg>")
-  if (end < start || tag.endsWith("/>")) return svg
-  return `${svg.slice(0, start)}<g transform="${t}">${svg.slice(start, end)}</g>${svg.slice(end)}`
+  return wrapContent(svg, tag, t)
 }
 
 /** The viewBox, or one made from width/height */
@@ -287,11 +284,48 @@ export async function artworkBounds(svg: string): Promise<ViewBox | null> {
 }
 
 /** Wraps everything inside the root in a <g transform> */
+/**
+ * Reads a transform list and drops what does nothing: translate(0 0), scale(1), rotate(0)... and the whole
+ * list when it all adds up to no change (translate(c) scale(1) translate(-c)). Whatever still matters stays as written.
+ * Null when nothing is left
+ */
+export function meaningfulTransform(list: string): string | null {
+  type M = [number, number, number, number, number, number]
+  const mul = (p: M, q: M): M => [p[0] * q[0] + p[2] * q[1], p[1] * q[0] + p[3] * q[1], p[0] * q[2] + p[2] * q[3], p[1] * q[2] + p[3] * q[3], p[0] * q[4] + p[2] * q[5] + p[4], p[1] * q[4] + p[3] * q[5] + p[5]]
+  const near = (m: M) => Math.abs(m[0] - 1) < 1e-6 && Math.abs(m[3] - 1) < 1e-6 && Math.abs(m[1]) < 1e-6 && Math.abs(m[2]) < 1e-6 && Math.abs(m[4]) < 1e-6 && Math.abs(m[5]) < 1e-6
+  const rad = (d: number) => d * Math.PI / 180
+  let total: M = [1, 0, 0, 1, 0, 0]
+  const kept: string[] = []
+  for (const m of list.matchAll(/([a-zA-Z]+)\s*\(([^)]*)\)/g)) {
+    const a = m[2].split(/[\s,]+/).filter(Boolean).map(Number)
+    if (a.some((n) => !Number.isFinite(n))) return list
+    let t: M
+    switch (m[1]) {
+      case "translate": t = [1, 0, 0, 1, a[0] ?? 0, a[1] ?? 0]; break
+      case "scale": t = [a[0] ?? 1, 0, 0, a[1] ?? a[0] ?? 1, 0, 0]; break
+      case "rotate": {
+        const c = Math.cos(rad(a[0] ?? 0)), n = Math.sin(rad(a[0] ?? 0)), cx = a[1] ?? 0, cy = a[2] ?? 0
+        t = [c, n, -n, c, cx - c * cx + n * cy, cy - n * cx - c * cy]; break
+      }
+      case "skewX": t = [1, 0, Math.tan(rad(a[0] ?? 0)), 1, 0, 0]; break
+      case "skewY": t = [1, Math.tan(rad(a[0] ?? 0)), 0, 1, 0, 0]; break
+      case "matrix": if (a.length !== 6) return list; t = a as M; break
+      default: return list
+    }
+    total = mul(total, t)
+    if (!near(t)) kept.push(m[0])
+  }
+  return near(total) || kept.length === 0 ? null : kept.join(" ")
+}
+
 function wrapContent(svg: string, tag: string, transform: string) {
   const start = svg.indexOf(tag) + tag.length
   const end = svg.lastIndexOf("</svg>")
   if (end < start || tag.endsWith("/>")) return svg
-  return `${svg.slice(0, start)}<g transform="${transform}">${svg.slice(start, end)}</g>${svg.slice(end)}`
+  const kept = meaningfulTransform(transform)
+  // Nothing to carry: leave the artwork unwrapped
+  if (kept === null) return svg
+  return `${svg.slice(0, start)}<g transform="${kept}">${svg.slice(start, end)}</g>${svg.slice(end)}`
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { MouseEvent } from "react"
-import { IconDownload, IconGear, Logo } from "@marknotton/svgenius-ui/icons"
+import { IconDownload, IconGear, IconPanelRight, Logo } from "@marknotton/svgenius-ui/icons"
 import { isDesktop, startWindowDrag } from "../lib/platform"
 import { useDesktopDownload } from "../lib/download"
 
@@ -21,9 +21,11 @@ export function AppBar() {
 interface Props {
   onSettings: () => void
   onAbout: () => void
+  /** Opens the panel layouts menu (wide windows) */
+  onLayout?: (e: MouseEvent) => void
 }
 
-export function BrandBar({ onSettings, onAbout }: Props) {
+export function BrandBar({ onSettings, onAbout, onLayout }: Props) {
   const downloadUrl = useDesktopDownload()
   return (
     <div className="brand">
@@ -36,6 +38,7 @@ export function BrandBar({ onSettings, onAbout }: Props) {
           <IconDownload width={12} height={12} /> <span className="brand__label">Desktop app</span>
         </a>
       )}
+      {onLayout && <button className="btn btn--icon" title="Panel layouts: move the panels around, or pick a ready-made arrangement" aria-label="Panel layouts" aria-haspopup="menu" onClick={onLayout}><IconPanelRight /></button>}
       <button className="btn btn--icon" title="Settings (⌘,)" aria-label="Settings" onClick={onSettings}><IconGear /></button>
     </div>
   )

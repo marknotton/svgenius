@@ -664,6 +664,34 @@ __metadata:
   languageName: node
   linkType: hard
 
+"dockview-core@npm:^8.11.1":
+  version: 8.11.1
+  resolution: "dockview-core@npm:8.11.1"
+  checksum: 10c0/4453c7f50f10302240e0412635dbd07a78dd5381bfcd604999e088fe38717f952a98d955d2f34dd663f8e0031b3bc8419ef68efda47bbbf06a95d54a70a81436
+  languageName: node
+  linkType: hard
+
+"dockview-react@npm:^8.11.1":
+  version: 8.11.1
+  resolution: "dockview-react@npm:8.11.1"
+  dependencies:
+    dockview: "npm:^8.11.1"
+  peerDependencies:
+    react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+    react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+  checksum: 10c0/094a51900e5194eb491ce3b7d379ff36799b6e13179e7e06c41fd83d5838943e5b51ca1243ded0a867573fc8ae73c44d5f6f9c4c4831b2d365069e47d40e4e68
+  languageName: node
+  linkType: hard
+
+"dockview@npm:^8.11.1":
+  version: 8.11.1
+  resolution: "dockview@npm:8.11.1"
+  dependencies:
+    dockview-core: "npm:^8.11.1"
+  checksum: 10c0/04fbb681537516c33ce56b046850a838006ef3cf0afcce8fb8a23e1bbfb8573365c79d89c943413520094f93d9a01c3dce93360bdab3fc06d1fcbaeb6aac1749
+  languageName: node
+  linkType: hard
+
 "dom-serializer@npm:^2.0.0":
   version: 2.0.0
   resolution: "dom-serializer@npm:2.0.0"
@@ -1169,6 +1197,7 @@ __metadata:
     "@types/react": "npm:^19.3.0"
     "@types/react-dom": "npm:^19.3.0"
     "@vitejs/plugin-react": "npm:^6.3.0"
+    dockview-react: "npm:^8.11.1"
     fflate: "npm:^0.8.3"
     monaco-editor: "npm:^0.57.0"
     paper: "npm:0.12.18"

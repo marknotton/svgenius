@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
+import { portalRoot } from "../host"
 import { IconCaret, IconEye, IconEyeOff, IconLock, IconTrash, IconUnlock } from "../icons"
 import type { DropPlace } from "@marknotton/svgenius-core/markupEdit"
 
@@ -22,7 +24,8 @@ interface Props {
   onHover: (index: number) => void
   /** The rest only in the editable markup */
   onDelete?: (index: number) => void
-  onMove?: (from: number, to: number, place: DropPlace) => void
+  /** Moves these (document order) next to, or into, the target */
+  onMove?: (from: number[], to: number, place: DropPlace) => void
   /** Locked layers, and everything inside them */
   locked?: Set<number>
   /** The layers locked themselves (not through a parent) */
@@ -122,44 +125,97 @@ export function LayersTree({ elements, selection, hover, onPick, onSelectSet, on
     return next
   })
 
-  // over: the row under the pointer. target: what the drop lands next to or in,
-  // which can be one of over's parents when the pointer pulls left to step out of a group
-  const [drag, setDrag] = useState<{ from: number, over: number, place: DropPlace, target: number, depth: number } | null>(null)
+  // Dragging uses pointer events rather than the browser's own drag and drop, which the desktop
+  // window's file-drop handling swallows. over: the row under the pointer. target: what the drop
+  // lands next to or in, which can be one of over's parents when the pointer pulls left to step
+  // out of a group. from: everything being carried (the whole selection when you grab part of it)
+  type Drag = { from: number[], over: number, place: DropPlace, target: number, depth: number }
+  const [drag, setDrag] = useState<Drag | null>(null)
+  const [ghost, setGhost] = useState<{ x: number, y: number, label: string } | null>(null)
+  const dragRef = useRef<Drag | null>(null)
+  const justDragged = useRef(false)
   const ROW_INDENT = 12
 
-  const placeFor = (e: React.DragEvent, i: number): DropPlace => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    const y = (e.clientY - r.top) / r.height
+  const canDrop = (from: number[], to: number) => {
+    // Not onto itself or into its own children
+    for (let p: Element | null = elements[to]; p; p = p.parentElement) if (from.some((f) => elements[f] === p)) return false
+    return true
+  }
+  const placeFor = (clientY: number, row: HTMLElement, i: number): DropPlace => {
+    const r = row.getBoundingClientRect()
+    const y = (clientY - r.top) / r.height
     if (i === 0) return "inside"
     if (CONTAINERS.has(elements[i].localName)) return y < 0.25 ? "before" : y > 0.75 ? "after" : "inside"
     return y < 0.5 ? "before" : "after"
   }
-  const canDrop = (from: number, to: number) => {
-    // Not onto itself or into its own children
-    for (let p: Element | null = elements[to]; p; p = p.parentElement) if (p === elements[from]) return false
-    return true
-  }
-
   /** Dropping below the last row of a group: pull left to land after the group itself */
-  const outdent = (e: React.DragEvent, n: Node): { target: number, depth: number } => {
+  const outdent = (clientX: number, n: Node): { target: number, depth: number } => {
     const at = visible.findIndex((v) => v.i === n.i)
     const next = visible[at + 1]
     const minDepth = Math.max(1, next ? next.depth : 1)
     if (n.depth <= minDepth) return { target: n.i, depth: n.depth }
     const left = (list.current?.getBoundingClientRect().left ?? 0) + 4
-    const want = Math.max(minDepth, Math.min(n.depth, Math.floor((e.clientX - left) / ROW_INDENT)))
+    const want = Math.max(minDepth, Math.min(n.depth, Math.floor((clientX - left) / ROW_INDENT)))
     let t = n.i
     while (nodes[t].depth > want && nodes[t].parent > 0) t = nodes[t].parent
     return { target: t, depth: nodes[t].depth }
   }
-  const dropOnBlank = (e: React.DragEvent) => {
-    if (!drag || e.target !== e.currentTarget) return
-    // Below the last row: after the last top-level element
-    const last = [...nodes].reverse().find((n) => n.depth === 1)
-    if (!last || !canDrop(drag.from, last.i)) return
-    e.preventDefault()
-    const lastRow = visible[visible.length - 1]
-    if (drag.over !== lastRow.i || drag.target !== last.i || drag.place !== "after") setDrag({ ...drag, over: lastRow.i, target: last.i, place: "after", depth: 1 })
+  const aim = (x: number, y: number, from: number[]): Drag => {
+    const none: Drag = { from, over: -1, place: "before", target: -1, depth: 0 }
+    const box = list.current?.getBoundingClientRect()
+    if (!box || x < box.left || x > box.right || y < box.top || y > box.bottom) return none
+    const row = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest("[data-layer]") as HTMLElement | null
+    if (!row) {
+      // Below the last row: after the last top-level element
+      const last = [...nodes].reverse().find((n) => n.depth === 1)
+      const lastRow = visible[visible.length - 1]
+      return last && lastRow && canDrop(from, last.i) ? { from, over: lastRow.i, target: last.i, place: "after", depth: 1 } : none
+    }
+    const n = nodes[Number(row.dataset.layer)]
+    const place = placeFor(y, row, n.i)
+    const { target, depth } = place === "after" ? outdent(x, n) : { target: n.i, depth: n.depth }
+    return canDrop(from, target) && !from.includes(target) ? { from, over: n.i, place, target, depth } : none
+  }
+
+  const startDrag = (e: React.PointerEvent, n: Node) => {
+    if (e.button !== 0 || !onMove || n.i === 0 || locked?.has(n.i) || (e.target as HTMLElement).closest("button")) return
+    const sx = e.clientX, sy = e.clientY
+    // Grabbing a selected row carries the whole selection
+    const carry = (chosen.has(n.i) ? selection : [n.i]).filter((k) => k > 0 && !locked?.has(k)).sort((a, b) => a - b)
+    let live = false
+    const move = (ev: PointerEvent) => {
+      if (!live) {
+        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return
+        live = true
+      }
+      const box = list.current
+      if (box) {
+        const r = box.getBoundingClientRect()
+        if (ev.clientY < r.top + 22) box.scrollTop -= 14
+        else if (ev.clientY > r.bottom - 22) box.scrollTop += 14
+      }
+      dragRef.current = aim(ev.clientX, ev.clientY, carry)
+      setDrag(dragRef.current)
+      setGhost({ x: ev.clientX, y: ev.clientY, label: carry.length > 1 ? `${carry.length} layers` : `${n.label}${n.detail ? ` ${n.detail}` : ""}` })
+    }
+    const end = (ev: Event) => {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", end)
+      window.removeEventListener("pointercancel", end)
+      window.removeEventListener("keydown", key, true)
+      const d = dragRef.current
+      dragRef.current = null
+      setDrag(null); setGhost(null)
+      if (!live) return
+      justDragged.current = true
+      setTimeout(() => { justDragged.current = false }, 0)
+      if (ev.type === "pointerup" && d && d.over >= 0) onMove(d.from, d.target, d.place)
+    }
+    const key = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.stopPropagation(); end(ev) } }
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", end)
+    window.addEventListener("pointercancel", end)
+    window.addEventListener("keydown", key, true)
   }
 
   // Finder rules: click selects, ⌘-click toggles, Shift-click selects the
@@ -190,33 +246,18 @@ export function LayersTree({ elements, selection, hover, onPick, onSelectSet, on
   }
 
   return (
-    <div className="layers" ref={list} role="tree" aria-label="Layers" tabIndex={0} onKeyDown={onKey}
-      onMouseLeave={() => onHover(-1)}
-      onDragOver={dropOnBlank}
-      onDrop={(e) => { if (e.target !== e.currentTarget) return; e.preventDefault(); if (drag && drag.over >= 0) onMove?.(drag.from, drag.target, drag.place); setDrag(null) }}>
+    <div className={`layers${drag ? " is-carrying" : ""}`} ref={list} role="tree" aria-label="Layers" tabIndex={0} onKeyDown={onKey}
+      onMouseLeave={() => onHover(-1)}>
       {visible.map((n) => (
         <div key={n.i} data-layer={n.i} role="treeitem" aria-selected={chosen.has(n.i)}
           aria-expanded={n.kids ? !collapsed.has(n.i) : undefined}
-          className={`layer${chosen.has(n.i) ? " is-selected" : ""}${n.i === hover ? " is-hover" : ""}${drag?.over === n.i ? ` is-drop-${drag.place}` : ""}${drag?.from === n.i ? " is-dragging" : ""}${locked?.has(n.i) ? " is-locked" : ""}${hidden?.has(n.i) ? " is-hidden" : ""}`}
+          className={`layer${chosen.has(n.i) ? " is-selected" : ""}${n.i === hover ? " is-hover" : ""}${drag?.over === n.i ? ` is-drop-${drag.place}` : ""}${drag?.from.includes(n.i) ? " is-dragging" : ""}${locked?.has(n.i) ? " is-locked" : ""}${hidden?.has(n.i) ? " is-hidden" : ""}`}
           style={{ paddingLeft: 4 + n.depth * ROW_INDENT, ...(drag?.over === n.i ? { "--drop-x": `${4 + drag.depth * ROW_INDENT}px` } : {}) } as React.CSSProperties}
-          draggable={!!onMove && n.i > 0 && !locked?.has(n.i)}
-          onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(n.i)); setDrag({ from: n.i, over: -1, place: "before", target: -1, depth: 0 }) }}
-          onDragOver={(e) => {
-            if (!drag) return
-            const place = placeFor(e, n.i)
-            const { target, depth } = place === "after" ? outdent(e, n) : { target: n.i, depth: n.depth }
-            if (!canDrop(drag.from, target)) return
-            e.preventDefault()
-            e.stopPropagation()
-            if (drag.over !== n.i || drag.place !== place || drag.target !== target) setDrag({ ...drag, over: n.i, place, target, depth })
-          }}
-          onDragLeave={() => { if (drag?.over === n.i) setDrag({ ...drag, over: -1 }) }}
-          onDrop={(e) => { e.preventDefault(); e.stopPropagation(); if (drag && drag.over >= 0) onMove?.(drag.from, drag.target, drag.place); setDrag(null) }}
-          onDragEnd={() => setDrag(null)}
+          onPointerDown={(e) => startDrag(e, n)}
           onContextMenu={(e) => { e.preventDefault(); onMenu?.(n.i, e) }}
           onMouseEnter={() => onHover(n.i)}
           onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }}
-          onClick={(e) => { if (!locked?.has(n.i) && !hidden?.has(n.i)) click(n.i, e) }}>
+          onClick={(e) => { if (justDragged.current) return; if (!locked?.has(n.i) && !hidden?.has(n.i)) click(n.i, e) }}>
           {n.kids > 0
             ? <button className={`layer__caret${collapsed.has(n.i) ? "" : " is-open"}`} tabIndex={-1} aria-label={collapsed.has(n.i) ? "Expand" : "Collapse"}
                 onClick={(e) => { e.stopPropagation(); toggle(n.i) }}><IconCaret /></button>
@@ -250,6 +291,7 @@ export function LayersTree({ elements, selection, hover, onPick, onSelectSet, on
           )}
         </div>
       ))}
+      {ghost && createPortal(<div className="layer-ghost" style={{ left: ghost.x + 12, top: ghost.y + 8 }}>{ghost.label}</div>, portalRoot())}
     </div>
   )
 }

@@ -15,6 +15,10 @@ export const existingFiles = (outDir: string, relPaths: string[]) =>
 export const exportFiles = (outDir: string, files: Array<{ relPath: string, contents: string }>) =>
   invoke<string[]>("export_files", { outDir, files })
 
+/** Overwrites SVG files where they are on disk. Returns the paths written */
+export const saveSvgs = (files: Array<{ path: string, contents: string }>) =>
+  invoke<string[]>("save_svgs", { files })
+
 /** Writes zip bytes to `path` as a raw body (no JSON array of numbers). Returns the full path */
 export const writeZip = (path: string, bytes: Uint8Array) =>
   invoke<string>("write_zip", bytes, { headers: { "x-path": encodeURIComponent(path) } })

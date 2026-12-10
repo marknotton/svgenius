@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom"
+import { portalRoot } from "../host"
 import type { GuideShape } from "@marknotton/svgenius-core/shapes"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { CodeEditor } from "./CodeEditor"
@@ -226,9 +228,13 @@ export function FileInspector({ item, presets, defaultPreset, backdrop, previewP
         {!p.advanced && item.status === "error" && <section className="panel__section"><p className="rule__error">{item.error}</p></section>}
         {p.markupOpen && !isBlocked(item) && (
           // Keyed by file: each one gets its own undo history and selection
-          <MarkupDialog key={item.id} item={item} tab={tab} onTab={setTab} nav={p.nav} circle={p.circle} principle={p.principle}
-            backdrop={backdrop} toolbarSide={p.editorToolbar} onEdit={p.onEdit} onRevert={p.onRevert} onClose={() => p.onMarkupOpen(false)}
-            onQuickEdit={p.onQuickEdit ? () => p.onQuickEdit?.(item.id) : undefined} />
+          // Out in the page, not inside this panel: a docked panel clips and offsets anything fixed in it
+          createPortal(
+            <MarkupDialog key={item.id} item={item} tab={tab} onTab={setTab} nav={p.nav} circle={p.circle} principle={p.principle}
+              backdrop={backdrop} toolbarSide={p.editorToolbar} onEdit={p.onEdit} onRevert={p.onRevert} onClose={() => p.onMarkupOpen(false)}
+              onQuickEdit={p.onQuickEdit ? () => p.onQuickEdit?.(item.id) : undefined} />,
+            portalRoot()
+          )
         )}
       </div>
       <SectionNav scroller={scrollRef} />

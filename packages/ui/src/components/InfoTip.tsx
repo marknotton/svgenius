@@ -11,7 +11,7 @@ export function InfoTip({ children, label = "More info" }: { children: ReactNode
   const [pinned, setPinned] = useState(false)
   const btn = useRef<HTMLButtonElement>(null)
   const tip = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ left: number, top: number } | null>(null)
+  const [pos, setPos] = useState<{ left: number, top: number, maxHeight: number } | null>(null)
   const open = hover || pinned
 
   useLayoutEffect(() => {
@@ -20,11 +20,14 @@ export function InfoTip({ children, label = "More info" }: { children: ReactNode
     const w = tip.current?.offsetWidth ?? 280
     const h = tip.current?.offsetHeight ?? 120
     const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2))
-    // Below by default, above when there's no room (e.g. in the footer)
-    const below = r.bottom + 8
-    const fitsBelow = below + h + 8 <= window.innerHeight
-    const top = fitsBelow || r.top - h - 8 < 8 ? Math.min(below, window.innerHeight - h - 8) : r.top - h - 8
-    setPos({ left, top: Math.max(8, top) })
+    // Below by default, above when that side has more room. Never over the button's own row,
+    // or the tip would sit on top of the control it explains (e.g. a toggle beside it)
+    const spaceBelow = window.innerHeight - r.bottom - 16
+    const spaceAbove = r.top - 16
+    const below = h <= spaceBelow || spaceBelow >= spaceAbove
+    const maxHeight = Math.max(60, below ? spaceBelow : spaceAbove)
+    const top = below ? r.bottom + 8 : r.top - 8 - Math.min(h, maxHeight)
+    setPos({ left, top, maxHeight })
   }, [open])
 
   useEffect(() => {
@@ -46,7 +49,7 @@ export function InfoTip({ children, label = "More info" }: { children: ReactNode
         <IconInfo />
       </button>
       {open && createPortal(
-        <div ref={tip} className="infotip" role="tooltip" style={pos ? { left: pos.left, top: pos.top } : { visibility: "hidden" }}>
+        <div ref={tip} className="infotip" role="tooltip" style={pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: "hidden" }}>
           {children}
         </div>,
         portalRoot()

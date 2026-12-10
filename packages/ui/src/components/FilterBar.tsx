@@ -1,6 +1,6 @@
 import { IconDuplicate, IconPlus, IconTrash } from "../icons"
 import { canonicalColour } from "@marknotton/svgenius-core/cutOuts"
-import { ELEMENTS, FIELDS, FLAGS, SHAPES, STATUSES, activeRules, createFilterRule, type FilterField, type FilterRule, type FilterSet } from "@marknotton/svgenius-core/filters"
+import { ATTR_RULE_FIELD, ELEMENTS, FIELDS, FLAGS, SHAPES, STATUSES, activeRules, createFilterRule, type FilterField, type FilterRule, type FilterSet } from "@marknotton/svgenius-core/filters"
 import { duplicateAfter } from "@marknotton/svgenius-core/settings"
 import { Segmented } from "./Segmented"
 
@@ -57,7 +57,7 @@ export function FilterBar({ filters, onChange, shown, total, usedFlags }: Props)
               const fresh = createFilterRule(field)
               patch(r.id, { field, value: fresh.value, value2: "" })
             }}>
-            {FIELDS.filter((f) => f.value !== "flag" || usedFlags.size > 0 || r.field === "flag").map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+            {(r.field === "attrRule" ? [ATTR_RULE_FIELD] : FIELDS.filter((f) => f.value !== "flag" || usedFlags.size > 0 || r.field === "flag")).map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
           </select>
           <select className="select select--sm" value={r.has ? "has" : "not"} aria-label={`Rule ${i + 1} match`}
             onChange={(e) => patch(r.id, { has: e.target.value === "has" })}>
@@ -80,6 +80,7 @@ export function FilterBar({ filters, onChange, shown, total, usedFlags }: Props)
 function verb(field: FilterField, has: boolean) {
   switch (field) {
     case "text": case "name": return has ? "contains" : "doesn't contain"
+    case "attrRule": return has ? "would change" : "wouldn't change"
     case "colour": return has ? "uses" : "doesn't use"
     case "flag": case "status": case "shape": return has ? "is" : "isn't"
     default: return has ? "has" : "doesn't have"
@@ -139,6 +140,19 @@ function Value({ rule: r, index: i, usedFlags, patch }: { rule: FilterRule, inde
             aria-label={label} onChange={(e) => patch({ value: e.target.value })} />
           <input className="input input--sm input--mono" value={r.value2} spellCheck={false} placeholder="value contains (optional)"
             aria-label={`Rule ${i + 1} attribute value`} onChange={(e) => patch({ value2: e.target.value })} />
+        </span>
+      )
+    case "attrRule":
+      return <code className="filters__value" title="An attribute rule. Delete this row to stop filtering by it">{r.value}</code>
+    case "text":
+      return (
+        <span className="filters__value filters__pair">
+          <input className="input input--sm input--mono" value={r.value} spellCheck={false} placeholder="#fff" aria-label={label}
+            onChange={(e) => patch({ value: e.target.value })} />
+          <button type="button" className={`flag${r.caseSensitive ? " is-on" : ""}`} aria-pressed={!!r.caseSensitive} title="Match case"
+            onClick={() => patch({ caseSensitive: !r.caseSensitive })}>Aa</button>
+          <button type="button" className={`flag${r.regex ? " is-on" : ""}`} aria-pressed={!!r.regex} title="Treat as a regular expression"
+            onClick={() => patch({ regex: !r.regex })}>.*</button>
         </span>
       )
     default:

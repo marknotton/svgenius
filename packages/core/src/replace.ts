@@ -50,3 +50,13 @@ export function applyReplacements(svg: string, rules: Replacement[], stage: Repl
   })
   return { out, count }
 }
+
+/** How many times a rule's Find matches in some markup (0 for blank or invalid rules) */
+export function countMatches(svg: string, rule: Replacement) {
+  if (!rule.find || ruleError(rule)) return 0
+  const flags = `g${rule.caseSensitive ? "" : "i"}`
+  const pattern = new RegExp(rule.regex ? rule.find : escapeRegExp(rule.find), flags)
+  let n = 0
+  for (const m of svg.matchAll(pattern)) { n++; if (m[0] === "") break }
+  return rule.replaceAll ? n : Math.min(n, 1)
+}

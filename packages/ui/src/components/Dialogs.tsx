@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 interface PromptOpts { title: string, initial?: string, confirmLabel?: string, hint?: string }
 interface ConfirmOpts {
   title: string, body?: ReactNode, confirmLabel?: string, danger?: boolean
+  /** Just an OK: no Cancel button */
+  hideCancel?: boolean
   /** Shows a "Don't ask again" box; called with its value when the user confirms */
   onDontAsk?: (dontAsk: boolean) => void
 }
@@ -93,7 +95,7 @@ function ConfirmDialog({ opts, onDone }: { opts: ConfirmOpts, onDone: (v: boolea
             <span>Don't ask again</span>
           </label>
         )}
-        <button type="button" className="btn btn--secondary" onClick={() => onDone(false)}>Cancel</button>
+        {!opts.hideCancel && <button type="button" className="btn btn--secondary" onClick={() => onDone(false)}>Cancel</button>}
         <button type="button" autoFocus className={`btn ${opts.danger ? "btn--danger" : "btn--primary"}`} onClick={() => { if (dontAsk) opts.onDontAsk?.(true); onDone(true) }}>
           {opts.confirmLabel ?? "OK"}
         </button>

@@ -13,9 +13,12 @@ interface Props {
   items: SvgItem[]
   /** A file to scroll to and flash (from a row's "Exports as" name). n changes each time */
   highlight?: { id: string, n: number } | null
+  /** Export into sub-folders like the originals. Shared with the export dialog */
+  keepStructure?: boolean
+  onKeepStructure?: (on: boolean) => void
 }
 
-export function RenamePanel({ rename: r, onChange, items, highlight }: Props) {
+export function RenamePanel({ rename: r, onChange, items, highlight, keepStructure, onKeepStructure }: Props) {
   const table = useRef<HTMLTableElement>(null)
   useEffect(() => {
     if (!highlight) return
@@ -43,6 +46,11 @@ export function RenamePanel({ rename: r, onChange, items, highlight }: Props) {
 
         <Toggle label="Rename files on export" hint="Your original files are never renamed, only the exported copies"
           checked={r.enabled} onChange={(enabled) => set({ enabled })} />
+
+        {onKeepStructure && (
+          <Toggle label="Keep folder structure" hint="Recreate sub-folders inside the export folder (or zip). Off puts every file in one folder"
+            checked={!!keepStructure} onChange={onKeepStructure} />
+        )}
 
         <div className={`rename__fields${r.enabled ? "" : " is-off"}`}>
           <label className="field-row">

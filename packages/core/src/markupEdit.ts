@@ -24,6 +24,19 @@ export function setAttrs(markup: string, r: TagRange, attrs: Record<string, stri
   return markup.slice(0, r.start) + tagWithAttrs(markup.slice(r.start, r.tagEnd), attrs) + markup.slice(r.tagEnd)
 }
 
+/**
+ * Rewrites the start tag with exactly these attributes, in this order. Used to rename and
+ * reorder, which the surgical edits above can't do; the tag's name and self-closing stay
+ */
+export function rewriteAttrs(markup: string, r: TagRange, attrs: Array<[string, string]>) {
+  const tag = markup.slice(r.start, r.tagEnd)
+  const name = tag.match(/^<([^\s/>]+)/)?.[1]
+  if (!name) return markup
+  const self = /\/\s*>$/.test(tag)
+  const next = `<${name}${attrs.map(([k, v]) => ` ${k}="${escapeAttr(v)}"`).join("")}${self ? " /" : ""}>`
+  return markup.slice(0, r.start) + next + markup.slice(r.tagEnd)
+}
+
 export const setAttr = (markup: string, r: TagRange, name: string, value: string) => setAttrs(markup, r, { [name]: value })
 
 /** Removes the element, and its line when nothing else is on it */

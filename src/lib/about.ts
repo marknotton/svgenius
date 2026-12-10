@@ -11,6 +11,21 @@ export interface Release {
 
 export const HISTORY: Release[] = [
   {
+    version: "1.5.0",
+    date: "10 December 2026",
+    notes: [
+      "Save changes now writes your edits back to the original files on disk (desktop app). The dialog counts only the files that really changed, and says so with a Close button when nothing did. Pasted and browser files stay in the app",
+      "Right-click a file, or a folder in the tree, to Save changes or Export just that one (or that folder's files)",
+      "Find & replace and Attribute rules show how many SVGs each rule matches, with a button that filters the list to those files",
+      "Keep folder structure moved into the Export dialog and the File names panel, in sync with Settings",
+      "Search always includes related words; the Related toggle is gone",
+      "Recent projects: right-click to remove a single entry",
+      "Fixed a Save prompt appearing on reopening a recent project before anything was open",
+      "Responsive file-list toolbar: labels collapse to icons and the view controls fold into a View drawer when the list is narrow",
+      "Flattening and trimming drop no-op transforms such as translate(0 0) scale(1 1)"
+    ]
+  },
+  {
     version: "1.4.1",
     date: "26 November 2026",
     notes: [

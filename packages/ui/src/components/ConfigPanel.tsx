@@ -1,7 +1,7 @@
 import { IconDownload, IconPencil, IconPlus, IconReset, IconStar, IconTrash, IconUpload } from "../icons"
 import { plural } from "@marknotton/svgenius-core/format"
 import type { PresetActions } from "@marknotton/svgenius-core/presets"
-import type { AppSettings, CustomPlugin, Preset, SmartCounts } from "@marknotton/svgenius-core/types"
+import type { AppSettings, AttrRule, CustomPlugin, Preset, Replacement, RuleMatches, SmartCounts } from "@marknotton/svgenius-core/types"
 import { PresetEditor } from "./PresetEditor"
 import { PresetSelect } from "./PresetSelect"
 import { SectionNav } from "./SectionNav"
@@ -26,6 +26,10 @@ interface Props {
   smartCounts?: SmartCounts
   /** Scrolls the file list to a file and flashes its row */
   onRevealFile?: (id: string) => void
+  /** Find & replace and attribute rules: the files each matches, and filtering the list to them */
+  ruleMatches?: RuleMatches
+  onShowReplace?: (rule: Replacement) => void
+  onShowAttrRule?: (rule: AttrRule) => void
 }
 
 export function ConfigPanel({ settings, preset, usage, actions, ...p }: Props) {
@@ -79,7 +83,8 @@ export function ConfigPanel({ settings, preset, usage, actions, ...p }: Props) {
         <PresetEditor settings={s} edit={edit} customPlugins={settings.customPlugins}
           onLoadPlugin={p.onLoadPlugin} onRemovePlugin={p.onRemovePlugin} advanced={settings.advanced}
           designPrinciples={p.onManagePrinciples ? settings.designPrinciples ?? [] : undefined} onManagePrinciples={p.onManagePrinciples}
-          squareTolerance={settings.squareTolerance} smartCounts={p.smartCounts} onRevealFile={p.onRevealFile} />
+          squareTolerance={settings.squareTolerance} smartCounts={p.smartCounts} onRevealFile={p.onRevealFile}
+          ruleMatches={p.ruleMatches} onShowReplace={p.onShowReplace} onShowAttrRule={p.onShowAttrRule} />
       </div>
       <SectionNav scroller={scrollRef} />
     </aside>

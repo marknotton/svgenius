@@ -1,3 +1,4 @@
+import { RuleMatchCount } from "./RuleMatches"
 import { DiffBadge } from "./SettingsDiff"
 import type { ReactNode } from "react"
 import { useDragSort } from "../hooks/useDragSort"
@@ -11,9 +12,13 @@ import type { Replacement } from "@marknotton/svgenius-core/types"
 interface Props {
   rules: Replacement[]
   onChange: (rules: Replacement[]) => void
+  /** Files each rule matches, by rule id */
+  matches?: Record<string, string[]>
+  /** Filters the file list to the files a rule matches */
+  onShowMatches?: (rule: Replacement) => void
 }
 
-export function ReplaceList({ rules, onChange }: Props) {
+export function ReplaceList({ rules, onChange, matches, onShowMatches }: Props) {
   const patch = (id: string, p: Partial<Replacement>) =>
     onChange(rules.map((r) => (r.id === id ? { ...r, ...p } : r)))
 
@@ -51,6 +56,7 @@ export function ReplaceList({ rules, onChange }: Props) {
                 spellCheck={false} aria-label={`Rule ${i + 1} replace`} onChange={(e) => patch(r.id, { replace: e.target.value })} />
             </div>
             <div className="rule__row rule__row--indent rule__opts">
+              {r.find && !error && <RuleMatchCount ids={matches?.[r.id]} label={`Rule ${i + 1}`} onShow={onShowMatches && (() => onShowMatches(r))} />}
               <Flag on={r.caseSensitive} title="Match case" onClick={() => patch(r.id, { caseSensitive: !r.caseSensitive })}>Aa</Flag>
               <Flag on={r.regex} title="Treat Find as a regular expression ($1, $& work in Replace)" onClick={() => patch(r.id, { regex: !r.regex })}>.*</Flag>
               <Flag on={r.replaceAll} title={r.replaceAll ? "Replacing every match" : "Replacing the first match only"}

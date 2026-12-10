@@ -18,6 +18,7 @@ export const IconFolder = (p: P) => <Icon {...p}><path d="M1.75 4.25a1 1 0 0 1 1
 export const IconPlus = (p: P) => <Icon {...p}><path d="M8 3v10M3 8h10" /></Icon>
 export const IconTrash = (p: P) => <Icon {...p}><path d="M2.5 4h11M6 4V2.75h4V4M4 4l.6 9.25h6.8L12 4" /></Icon>
 export const IconBack = (p: P) => <Icon {...p}><path d="M10 3 5 8l5 5" /></Icon>
+export const IconCheck = (p: P) => <Icon {...p}><path d="m3 8.5 3.2 3.2L13 4.8" /></Icon>
 export const IconPlay = (p: P) => <Icon {...p}><path d="M4.5 2.75v10.5L13 8 4.5 2.75Z" /></Icon>
 export const IconRefresh = (p: P) => <Icon {...p}><path d="M13.25 8a5.25 5.25 0 1 1-1.54-3.71M13.25 2.5v3h-3" /></Icon>
 export const IconReport = (p: P) => <Icon {...p}><path d="M4 1.5h5.5L12.5 4.5v10h-8.5zM9.5 1.5v3h3M6 8h4.5M6 10.5h4.5M6 5.5h2" /></Icon>
@@ -56,6 +57,7 @@ export const IconSwap = (p: P) => <Icon {...p}><path d="M2.5 5.5h10l-2.5-2.5M13.
 export const IconUndo = (p: P) => <Icon {...p}><path d="M5.5 3 2.5 6l3 3M2.5 6h7a4 4 0 0 1 0 8H7" /></Icon>
 export const IconRedo = (p: P) => <Icon {...p}><path d="m10.5 3 3 3-3 3M13.5 6h-7a4 4 0 0 0 0 8H9" /></Icon>
 // Editor layout: code panel on the right, or along the bottom
+export const IconPanelLeft = (p: P) => <Icon {...p}><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M6 2.5v11" /></Icon>
 export const IconPanelRight = (p: P) => <Icon {...p}><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M10 2.5v11" /></Icon>
 export const IconPanelBottom = (p: P) => <Icon {...p}><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M2 9.5h12" /></Icon>
 // Select tools: a solid arrow picks whole objects, a hollow one picks points

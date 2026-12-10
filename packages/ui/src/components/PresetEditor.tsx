@@ -1,4 +1,4 @@
-import type { CustomPlugin, DesignPrinciple, PrecisionTolerance, SmartCounts, SvgoSettings } from "@marknotton/svgenius-core/types"
+import type { AttrRule, CustomPlugin, DesignPrinciple, PrecisionTolerance, Replacement, RuleMatches, SmartCounts, SvgoSettings } from "@marknotton/svgenius-core/types"
 import { SmartSizing } from "./SmartSizing"
 import { DiffBadge, SettingsDiffContext, type SettingsDiffValue } from "./SettingsDiff"
 import { fmtNum } from "@marknotton/svgenius-core/svgRoot"
@@ -32,11 +32,15 @@ interface Props {
   /** Smart Sizing: how many of this preset's files landed in each group */
   smartCounts?: SmartCounts
   onRevealFile?: (id: string) => void
+  /** Find & replace and attribute rules: the files each matches, and filtering the list to them */
+  ruleMatches?: RuleMatches
+  onShowReplace?: (rule: Replacement) => void
+  onShowAttrRule?: (rule: AttrRule) => void
   /** A file's own settings: how far each section is from its preset, and putting it back */
   diff?: SettingsDiffValue | null
 }
 
-export function PresetEditor({ settings: s, edit, customPlugins, onLoadPlugin, onRemovePlugin, advanced, designPrinciples, onManagePrinciples, squareTolerance, smartCounts, onRevealFile, diff }: Props) {
+export function PresetEditor({ settings: s, edit, customPlugins, onLoadPlugin, onRemovePlugin, advanced, designPrinciples, onManagePrinciples, squareTolerance, smartCounts, onRevealFile, ruleMatches, onShowReplace, onShowAttrRule, diff }: Props) {
   // Trim, viewBox and the beta geometry tools need a browser, so a host that
   // applies presets on a server (Symbols) leaves them out
   const geometry = host().capabilities.geometryPresets
@@ -96,11 +100,11 @@ export function PresetEditor({ settings: s, edit, customPlugins, onLoadPlugin, o
       </>}
 
       <section className="panel__section" data-nav="replace" data-nav-title="Find & replace">
-        <ReplaceList rules={s.replacements} onChange={(replacements) => edit((x) => ({ ...x, replacements }))} />
+        <ReplaceList rules={s.replacements} onChange={(replacements) => edit((x) => ({ ...x, replacements }))} matches={ruleMatches?.replace} onShowMatches={onShowReplace} />
       </section>
 
       <section className="panel__section" data-nav="attrs" data-nav-title="Attribute rules">
-        <AttrRuleList rules={s.attrRules} onChange={(attrRules) => edit((x) => ({ ...x, attrRules }))} />
+        <AttrRuleList rules={s.attrRules} onChange={(attrRules) => edit((x) => ({ ...x, attrRules }))} matches={ruleMatches?.attrs} onShowMatches={onShowAttrRule} />
       </section>
 
       </>}

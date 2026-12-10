@@ -1,52 +1,63 @@
-import { useState, type DragEvent } from "react"
+import { useId, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 
 // ── Drag to reorder ───────────────────────────────────────────────────────────
-// Rows only become draggable while the grip is held, so text inputs inside a
-// row still select text normally.
+// Grab the grip and drag. This uses pointer events rather than the browser's own
+// drag and drop, which the desktop window's file-drop handling swallows. Rows
+// that are switched off reorder just the same.
 
 export function useDragSort<T extends { id: string }>(list: T[], onChange: (next: T[]) => void) {
-  const [armed, setArmed] = useState<string | null>(null)
+  const group = useId()
   const [dragId, setDragId] = useState<string | null>(null)
   const [over, setOver] = useState<{ id: string, after: boolean } | null>(null)
-
-  const end = () => { setArmed(null); setDragId(null); setOver(null) }
-
-  const drop = () => {
-    if (!dragId || !over || dragId === over.id) return end()
-    const moving = list.find((x) => x.id === dragId)
-    if (!moving) return end()
-    const rest = list.filter((x) => x.id !== dragId)
-    let at = rest.findIndex((x) => x.id === over.id)
-    if (at < 0) return end()
-    if (over.after) at++
-    onChange([...rest.slice(0, at), moving, ...rest.slice(at)])
-    end()
-  }
+  const latest = useRef({ list, onChange })
+  latest.current = { list, onChange }
 
   /** Spread onto each row */
   const rowProps = (id: string) => ({
-    draggable: armed === id,
-    "data-drag": dragId === id ? "self" : over?.id === id ? (over.after ? "after" : "before") : undefined,
-    onDragStart: (e: DragEvent) => {
-      setDragId(id)
-      e.dataTransfer.effectAllowed = "move"
-      e.dataTransfer.setData("text/plain", id)
-    },
-    onDragOver: (e: DragEvent<HTMLElement>) => {
-      if (!dragId) return
-      e.preventDefault()
-      const r = e.currentTarget.getBoundingClientRect()
-      const after = e.clientY > r.top + r.height / 2
-      if (over?.id !== id || over.after !== after) setOver({ id, after })
-    },
-    onDrop: (e: DragEvent) => { e.preventDefault(); drop() },
-    onDragEnd: end
+    "data-sortid": id,
+    "data-sortgroup": group,
+    "data-drag": dragId === id ? "self" : over?.id === id ? (over.after ? "after" : "before") : undefined
   })
 
   /** Spread onto the grip handle */
   const handleProps = (id: string) => ({
-    onMouseDown: () => setArmed(id),
-    onMouseUp: () => { if (!dragId) setArmed(null) }
+    style: { touchAction: "none" as const },
+    onPointerDown: (e: ReactPointerEvent) => {
+      if (e.button !== 0) return
+      e.preventDefault()
+      let target: { id: string, after: boolean } | null = null
+      setDragId(id)
+      document.body.classList.add("is-sorting")
+      const aim = (ev: PointerEvent) => {
+        const row = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest(`[data-sortgroup="${CSS.escape(group)}"]`) as HTMLElement | null
+        if (!row) return
+        const rid = row.dataset.sortid as string
+        if (rid === id) { target = null; setOver(null); return }
+        const r = row.getBoundingClientRect()
+        const after = ev.clientY > r.top + r.height / 2
+        if (target?.id !== rid || target.after !== after) { target = { id: rid, after }; setOver(target) }
+      }
+      const finish = (ev: Event) => {
+        window.removeEventListener("pointermove", aim)
+        window.removeEventListener("pointerup", finish)
+        window.removeEventListener("pointercancel", finish)
+        document.body.classList.remove("is-sorting")
+        const t = target
+        setDragId(null); setOver(null)
+        if (ev.type !== "pointerup" || !t) return
+        const { list: cur, onChange: set } = latest.current
+        const moving = cur.find((x) => x.id === id)
+        if (!moving) return
+        const rest = cur.filter((x) => x.id !== id)
+        let at = rest.findIndex((x) => x.id === t.id)
+        if (at < 0) return
+        if (t.after) at++
+        set([...rest.slice(0, at), moving, ...rest.slice(at)])
+      }
+      window.addEventListener("pointermove", aim)
+      window.addEventListener("pointerup", finish)
+      window.addEventListener("pointercancel", finish)
+    }
   })
 
   return { rowProps, handleProps, dragging: dragId !== null }

@@ -21,15 +21,69 @@ export const ACTIONS: Array<{ value: AttrRule["then"], label: string, needsAttr:
   { value: "removeElement", label: "remove element", needsAttr: false }
 ]
 
+/** "Remove attribute" under a condition that names one ("has fill") removes that same attribute */
+export function usesConditionAttr(r: AttrRule) {
+  return r.then === "remove" && !!CONDITIONS.find((x) => x.value === r.when)?.needsAttr
+}
+
 /** A rule with the bits it needs filled in */
 export function isRuleReady(r: AttrRule) {
   const c = CONDITIONS.find((x) => x.value === r.when)
   const a = ACTIONS.find((x) => x.value === r.then)
   if (!c || !a) return false
   if (c.needsAttr && !r.whenAttr.trim()) return false
-  if (a.needsAttr && !r.thenAttr.trim()) return false
+  if (a.needsAttr && !usesConditionAttr(r) && !r.thenAttr.trim()) return false
   if (r.then === "rename" && !r.thenValue.trim()) return false
   return true
+}
+
+// ── Counting ──────────────────────────────────────────────────────────────────
+
+/** For each rule, how many elements it would act on in this markup (same tests as the plugin below) */
+export function attrRuleHits(svg: string, rules: AttrRule[]): number[] {
+  const hits = rules.map(() => 0)
+  const doc = new DOMParser().parseFromString(svg, "image/svg+xml")
+  if (doc.documentElement.localName !== "svg" || doc.querySelector("parsererror")) return hits
+  const els = [doc.documentElement, ...doc.documentElement.querySelectorAll("*")]
+  rules.forEach((r, i) => {
+    if (!r.enabled || !isRuleReady(r)) return
+    const fold = (s: string) => (r.caseSensitive ? s : s.toLowerCase())
+    const list = parseTargets(r.targets)
+    const targets = list.length === 0 || list.includes("*") ? null : new Set(list.map(fold))
+    for (const el of els) {
+      if (targets ? !targets.has(fold(el.localName)) : el === doc.documentElement) continue
+      const key = (name: string) => el.getAttributeNames().find((k) => fold(k) === fold(name.trim()))
+      const condKey = r.whenAttr ? key(r.whenAttr) : undefined
+      const condVal = condKey !== undefined ? el.getAttribute(condKey) ?? "" : undefined
+      const pass =
+        r.when === "always" ? true
+        : r.when === "has" ? condKey !== undefined
+        : r.when === "lacks" ? condKey === undefined
+        : r.when === "equals" ? condVal !== undefined && fold(condVal) === fold(r.whenValue)
+        : condVal !== undefined && fold(condVal).includes(fold(r.whenValue))
+      if (!pass) continue
+      const target = (usesConditionAttr(r) ? r.whenAttr : r.thenAttr).trim()
+      const existing = target ? key(target) : undefined
+      const acts =
+        r.then === "set" ? existing === undefined || el.getAttribute(existing) !== r.thenValue
+        : r.then === "setIfMissing" ? existing === undefined
+        : r.then === "remove" ? existing !== undefined
+        : r.then === "rename" ? existing !== undefined && existing !== r.thenValue.trim()
+        : el !== doc.documentElement
+      if (acts) hits[i]++
+    }
+  })
+  return hits
+}
+
+/** A short plain-English version of a rule, for the filter row it creates */
+export function describeAttrRule(r: AttrRule) {
+  const c = CONDITIONS.find((x) => x.value === r.when)
+  const a = ACTIONS.find((x) => x.value === r.then)
+  const targets = parseTargets(r.targets).join(", ") || "all elements"
+  const cond = !c || c.value === "always" ? "" : ` ${c.label} ${r.whenAttr}${c.needsValue ? ` “${r.whenValue}”` : ""}`
+  const act = !a ? "" : ` → ${a.label}${a.needsAttr ? ` ${(usesConditionAttr(r) ? r.whenAttr : r.thenAttr)}` : ""}`
+  return `${targets}${cond}${act}`.trim()
 }
 
 // ── SVGO plugin ───────────────────────────────────────────────────────────────
@@ -56,6 +110,8 @@ export function attrRulesPlugin(rules: AttrRule[], counter: { count: number }) {
         enter: (node: XastElement, parent: XastElement) => {
           for (const { r, fold, targets } of ready) {
             if (targets && !targets.has(fold(node.name))) continue
+            // "All elements" means the children: the root <svg> is only hit when named explicitly
+            if (!targets && (parent.type as string) === "root") continue
             // Find the real attribute key, honouring case sensitivity
             const key = (name: string) => Object.keys(node.attributes).find((k) => fold(k) === fold(name.trim()))
             const condKey = r.whenAttr ? key(r.whenAttr) : undefined
@@ -68,7 +124,7 @@ export function attrRulesPlugin(rules: AttrRule[], counter: { count: number }) {
               : condVal !== undefined && fold(condVal).includes(fold(r.whenValue))
             if (!pass) continue
 
-            const target = r.thenAttr.trim()
+            const target = (usesConditionAttr(r) ? r.whenAttr : r.thenAttr).trim()
             const existing = target ? key(target) : undefined
             switch (r.then) {
               case "set":

@@ -156,7 +156,7 @@ input[type="text"], input[type="search"], input:not([type]) { user-select: text;
 .empty__body a { color: var(--accent-ink); }
 
 .workspace { flex: 1; min-height: 0; display: flex; }
-.workspace__main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.workspace__main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 
 .footer {
   height: var(--footer-h);
@@ -329,7 +329,7 @@ input[type="text"], input[type="search"], input:not([type]) { user-select: text;
 
 /* ── List ────────────────────────────────────────────────────── */
 
-.list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.list { flex: 1; min-height: 0; display: flex; flex-direction: column; container: list / inline-size; }
 
 .toolbar {
   flex: none;
@@ -342,7 +342,28 @@ input[type="text"], input[type="search"], input:not([type]) { user-select: text;
 .toolbar__count { font-weight: 500; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
 .toolbar__group { display: flex; gap: 2px; }
 .toolbar__spacer { flex: 1; }
-.view-controls { display: flex; gap: 6px; }
+.view-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.view-group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.view-group + .view-group { padding-left: 12px; border-left: 1px solid var(--border); }
+.viewbar { display: flex; margin-left: auto; min-width: 0; }
+.view-toggle { display: none; }
+.toolbar .list-search { flex: 1 1 150px; width: auto; min-width: 110px; max-width: 300px; }
+
+/* Narrow lists: the view controls fold into a drawer under the toolbar (scrolls if it's still too tall) */
+@container list (max-width: 1280px) {
+  .view-toggle { display: inline-flex; }
+  .toolbar__spacer { display: none; }
+  .viewbar { display: none; flex: 0 0 100%; margin-left: 0; padding: 8px 0 2px; border-top: 1px solid var(--border); max-height: min(40vh, 300px); overflow-y: auto; }
+  .viewbar.is-open { display: flex; }
+  .view-group + .view-group { border-left: 0; padding-left: 0; }
+  .view-group { padding-right: 12px; }
+}
+/* Narrower still: the buttons keep their icons and lose their words */
+@container list (max-width: 780px) {
+  .toolbar { gap: 6px; padding-inline: 10px; }
+  .toolbar .tb-label { display: none; }
+  .toolbar .filters-btn__count { margin-left: 0; }
+}
 
 .file-list { flex: 1; overflow-y: auto; overflow-x: hidden; list-style: none; padding: 4px 0 16px; }
 .file-row {
@@ -989,7 +1010,7 @@ body.is-resizing * { user-select: none !important; }
 .infotip__btn { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-3); cursor: pointer; }
 .infotip__btn svg { width: 13px; height: 13px; }
 .infotip__btn:hover, .infotip__btn.is-pinned { color: var(--accent-ink); background: var(--accent-soft); }
-.infotip { position: fixed; z-index: 100; width: 280px; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--accent-border); border-top: 3px solid var(--accent); background: var(--bg); box-shadow: var(--shadow-lg); font-size: 12px; line-height: 1.5; color: var(--text); user-select: text; }
+.infotip { position: fixed; z-index: 100; overflow-y: auto; width: 280px; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--accent-border); border-top: 3px solid var(--accent); background: var(--bg); box-shadow: var(--shadow-lg); font-size: 12px; line-height: 1.5; color: var(--text); user-select: text; }
 .infotip p { margin: 0; }
 .infotip p + p { margin-top: 6px; }
 .infotip strong { color: var(--accent-ink); }
@@ -1785,3 +1806,109 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 .missing__name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .missing__file { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .missing__path { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Folder tree ─────────────────────────────────────────────────────────────── */
+.ftree { width: var(--tree-w, 248px); flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-right: 1px solid var(--border); font-size: 13.5px; }
+.ftree__head { display: flex; align-items: center; gap: 10px; padding: 12px 10px 8px 14px; }
+.ftree__head .panel__label { flex: 1; margin: 0; }
+.ftree__list { list-style: none; margin: 0; padding: 0; }
+.ftree__list--root { flex: 1; overflow: auto; padding: 0 0 14px; }
+.ftree__row { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 8px; min-width: 0; line-height: 1.3; }
+.ftree__row:hover { background: var(--surface-2); }
+.ftree__row.is-hidden .ftree__name, .ftree__row.is-hidden .ftree__count { opacity: .45; }
+.ftree__twist, .ftree__eye { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-3); cursor: pointer; }
+.ftree__twist svg, .ftree__eye svg { width: 15px; height: 15px; }
+.ftree__twist:hover, .ftree__eye:hover { color: var(--text); background: var(--surface-3, var(--border)); }
+.ftree__eye.is-on { color: var(--accent-ink); }
+.ftree__name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; }
+.ftree__name svg { width: 15px; height: 15px; flex: none; color: var(--text-3); }
+.ftree__name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ftree__count { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.ftree__file { cursor: pointer; }
+.ftree__file .ftree__name { color: var(--text-2); }
+.ftree__file.is-selected { background: var(--accent-soft); }
+.ftree__file.is-focused { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.ftree__file.is-focused .ftree__name { color: var(--text); font-weight: 500; }
+/* Square-ish checkboxes: the native ones are too round for this list */
+.ftree .checkbox { appearance: none; -webkit-appearance: none; width: 15px; height: 15px; margin: 0; border: 1.5px solid var(--border-input); border-radius: 3px; background: var(--bg); display: inline-grid; place-content: center; cursor: pointer; }
+.ftree .checkbox:checked, .ftree .checkbox:indeterminate { background: var(--accent); border-color: var(--accent); }
+.ftree .checkbox:checked::after { content: ""; width: 8px; height: 4px; border: solid #fff; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+.ftree .checkbox:indeterminate::after { content: ""; width: 7px; height: 2px; background: #fff; }
+.ftree .checkbox:disabled { opacity: .4; cursor: default; }
+/* Phone-sized: the tree floats over the list instead of squeezing it */
+.app.is-narrow .ftree { position: absolute; z-index: 20; inset: 0 auto 0 0; width: min(300px, 88%); box-shadow: var(--shadow-lg); }
+.dock-panel--folders .ftree__head { justify-content: flex-end; padding-block: 6px 0; }
+.dock-panel--folders .ftree__head .panel__label, .dock-panel--folders .ftree__head .btn { display: none; }
+.dock-panel--folders .ftree__head:not(:has(.ftree__showall)) { display: none; }
+
+/* ── Attributes of the selected element ──────────────────────────────────────── */
+.markup-dialog__tools > .tools-tabs { flex: none; align-self: flex-start; }
+.attrs { display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1; }
+.attrs__list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+.attrs__row, .attrs__add { display: flex; align-items: center; gap: 6px; }
+.attrs__row[data-drag="before"] { box-shadow: 0 -2px 0 var(--accent); }
+.attrs__row[data-drag="after"] { box-shadow: 0 2px 0 var(--accent); }
+.attrs__row[data-drag="self"] { opacity: .4; }
+.attrs__name { flex: 0 1 38%; min-width: 0; }
+.attrs__value { flex: 1; min-width: 0; }
+.attrs__none { padding: 8px 2px; }
+.input.is-invalid { border-color: var(--error); }
+
+/* ── The dock: dockview dressed in the app's own tokens ─────────────────────── */
+.dockview-theme-svgenius {
+  --dv-group-view-background-color: var(--surface);
+  --dv-tabs-and-actions-container-background-color: var(--surface);
+  --dv-tabs-and-actions-container-height: 36px;
+  --dv-tabs-and-actions-container-font-size: 12px;
+  --dv-activegroup-visiblepanel-tab-background-color: var(--surface);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--surface);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-visiblepanel-tab-color: var(--text);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--text-2);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--text-2);
+  --dv-tab-divider-color: transparent;
+  --dv-separator-border: var(--border);
+  --dv-paneview-header-border-color: var(--border);
+  --dv-drag-over-background-color: var(--accent-soft);
+  --dv-drag-over-border-color: var(--accent);
+  --dv-active-sash-color: var(--accent);
+  --dv-sash-color: transparent;
+  --dv-icon-hover-background-color: var(--surface-2);
+  --dv-tab-border-radius: 0;
+  height: 100%; width: 100%;
+}
+.dockview-theme-svgenius .dv-tabs-and-actions-container { border-bottom: 1px solid var(--border); padding: 6px 8px 0; box-sizing: content-box; }
+.dockview-theme-svgenius .dv-tabs-container { gap: 2px; }
+.dockview-theme-svgenius .dv-tab { padding: 0; background: none; border-radius: 0; margin: 0; cursor: grab; }
+.dockview-theme-svgenius .dv-tab:active { cursor: grabbing; }
+.dock-tab { padding: 6px 10px; margin-bottom: -1px; border: 1px solid transparent; border-radius: var(--radius-sm) var(--radius-sm) 0 0; color: var(--text-2); font-size: 12px; font-weight: 500; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 100%; display: flex; align-items: center; box-sizing: border-box; }
+.dock-tab:hover { color: var(--text); }
+.dv-tab.dv-active-tab .dock-tab { background: var(--surface); border-color: var(--border); border-bottom-color: var(--surface); color: var(--text); }
+.dock-tab__label { overflow: hidden; text-overflow: ellipsis; }
+.dock-actions { display: flex; align-items: center; padding-right: 6px; }
+.dock-panel { height: 100%; width: 100%; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.dock-panel > .panel, .dock-panel > .inspector { flex: 1; min-height: 0; width: auto; }
+.dock-panel--folders .ftree { width: 100%; border-right: 0; flex: 1; }
+.dock-panel--list { background: var(--bg); }
+.dock-panel.is-idle { pointer-events: none; opacity: .5; }
+.dock-empty { padding: 16px; }
+.dockview-theme-svgenius .dv-groupview { border: 0; }
+
+.layers.is-carrying, .layers.is-carrying * { user-select: none; cursor: grabbing; }
+.layer-ghost { position: fixed; z-index: 1000; pointer-events: none; padding: 3px 8px; border-radius: var(--radius-sm); background: var(--accent); color: #fff; font-size: 12px; box-shadow: var(--shadow-lg); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.code-tabs__label { align-self: center; margin-right: 2px; font-size: 12px; }
+.markup-dialog__canvas > .markup-dialog__panes { flex: 1; min-height: 0; display: flex; gap: 8px; }
+.markup-dialog__panes > .pv { flex: 1; min-width: 0; position: relative; display: flex; }
+.markup-dialog__panes > .pv > .inspect { flex: 1; min-width: 0; }
+.pv__label { position: absolute; top: 8px; right: 8px; z-index: 3; pointer-events: none; padding: 1px 7px; border-radius: 99px; background: var(--surface); border: 1px solid var(--border); font-size: 11px; color: var(--text-2); }
+.inspect--empty { align-items: center; justify-content: center; }
+
+.markup-dialog__body.is-inspecting.is-both { grid-template-columns: 160px minmax(0, 1fr) minmax(0, 1fr) 160px minmax(0, 1fr) minmax(0, 1fr); }
+
+.run-group__btn.is-outstanding { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent-border); }
+.footer__summary .run-group { margin-left: 8px; flex: none; }
+
+body.is-sorting, body.is-sorting * { user-select: none; cursor: grabbing !important; }

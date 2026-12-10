@@ -9,6 +9,9 @@ interface Props {
   onSize: (px: number) => void
   details: boolean
   onDetails: () => void
+  /** List view only: before and after side by side in each row */
+  compare?: boolean
+  onCompare?: () => void
   circle: boolean
   onCircle: () => void
   clip: boolean
@@ -29,10 +32,11 @@ interface Props {
   onAlignment?: () => void
 }
 
-export function ViewControls({ size, sizeRange, onSize, details, onDetails, circle, onCircle, clip, onClip, cssOpen, cssActive, onCssToggle, shape, onShape, onQuickview, guides, onGuides, alignment, onAlignment }: Props) {
+export function ViewControls({ size, sizeRange, onSize, details, onDetails, compare, onCompare, circle, onCircle, clip, onClip, cssOpen, cssActive, onCssToggle, shape, onShape, onQuickview, guides, onGuides, alignment, onAlignment }: Props) {
   const name = (GUIDE_SHAPES.find((s) => s.value === shape)?.label ?? "Circle").toLowerCase()
   return (
     <div className="view-controls">
+      <div className="view-group" role="group" aria-label="Layout">
       <label className="view-size" title={`Preview size: ${size}px. Double-click to reset`}>
         <IconImageSm />
         <input type="range" aria-label="Preview size" min={sizeRange.min} max={sizeRange.max} step={4}
@@ -47,6 +51,14 @@ export function ViewControls({ size, sizeRange, onSize, details, onDetails, circ
           : "Switch to List view: compact rows with dimensions, tags of what changed and each file's preset"}>
         {details ? "Compare view" : "List view"}
       </button>
+      {details && onCompare && (
+        <button type="button" className={`flag flag--lg${compare ? " is-on" : ""}`} aria-pressed={compare} onClick={onCompare}
+          title={compare ? "Showing before and after in each row. Click to show just the optimised result" : "Showing just the optimised result in each row. Click to show before and after side by side"}>
+          Before/after
+        </button>
+      )}
+      </div>
+      <div className="view-group" role="group" aria-label="Backgrounds and guides">
       <CanvasBackground />
       <div className="btn-join">
         <button type="button" className={`flag flag--lg${circle ? " is-on" : ""}`} aria-pressed={circle}
@@ -77,6 +89,8 @@ export function ViewControls({ size, sizeRange, onSize, details, onDetails, circ
         </button>
       )}
       </span>}
+      </div>
+      <div className="view-group" role="group" aria-label="Tools">
       {onQuickview && (
         <button type="button" className="flag flag--lg" onClick={onQuickview}
           title="Quick Edit: fine-tune each file's position and scale against a design principle's grid (Space)">
@@ -87,6 +101,7 @@ export function ViewControls({ size, sizeRange, onSize, details, onDetails, circ
         title="Preview CSS: style the previews, e.g. set custom properties" onClick={onCssToggle}>
         Inject CSS{cssActive && <span className="flag__dot" />}
       </button>
+      </div>
     </div>
   )
 }

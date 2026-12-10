@@ -149,6 +149,14 @@ export function useItems() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  /** The markup was saved over the file on disk: it's now what the file holds, so nothing counts as edited */
+  const commitSource = useCallback((id: string, source: string) => {
+    const cur = itemsRef.current.find((i) => i.id === id)
+    if (cur && cur.source !== source) record(id, cur.source, false)
+    setItems((list) => list.map((i) => (i.id === id ? { ...withSource(i, source), fileSource: source, mtime: Date.now() } : i)))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const revertSource = useCallback((id: string) => {
     const cur = itemsRef.current.find((i) => i.id === id)
     if (!cur || cur.fileSource === undefined || cur.source === cur.fileSource) return
@@ -257,5 +265,5 @@ export function useItems() {
     return results
   }, [patch])
 
-  return { items, ready, itemsRef, addPaths, addPasted, remove, clear, setPreset, setFlag, editSource, revertSource, travelSource, replaceAll, setConfig, setAdjust, optimise, reloadFromDisk, forceRender, relink, lose }
+  return { items, ready, itemsRef, addPaths, addPasted, remove, clear, setPreset, setFlag, editSource, commitSource, revertSource, travelSource, replaceAll, setConfig, setAdjust, optimise, reloadFromDisk, forceRender, relink, lose }
 }
